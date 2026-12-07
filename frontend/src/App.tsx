@@ -14,6 +14,7 @@ import RegisterPage from './pages/RegisterPage';
 
 const MyUrlsPage = React.lazy(() => import('./pages/MyUrlsPage'));
 const AnalyticsPage = React.lazy(() => import('./pages/AnalyticsPage'));
+const LinkAnalyticsPage = React.lazy(() => import('./pages/LinkAnalyticsPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
 
 // Protected Route Component
@@ -86,6 +87,14 @@ const AppContent = () => {
                 element={
                   <ProtectedRoute>
                     <AnalyticsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/analytics/:shortId"
+                element={
+                  <ProtectedRoute>
+                    <LinkAnalyticsPage />
                   </ProtectedRoute>
                 }
               />

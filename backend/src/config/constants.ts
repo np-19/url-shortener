@@ -32,6 +32,17 @@ const rateLimitRequests: number = Number(process.env.RATE_LIMIT_REQUESTS || 100)
 const trendingTopN: number = Number(process.env.TRENDING_TOP_N || 10);
 const neverExpiresAt: string = '9999-12-31T23:59:59.999Z';
 
+// Redis Streams Analytics Pipeline Configuration
+const analyticsStreamKey: string = String(process.env.ANALYTICS_STREAM_KEY || 'stream:analytics:clicks');
+const analyticsDlqStreamKey: string = String(process.env.ANALYTICS_DLQ_STREAM_KEY || 'stream:analytics:clicks:dlq');
+const analyticsConsumerGroup: string = String(process.env.ANALYTICS_CONSUMER_GROUP || 'analytics-workers');
+const analyticsBatchSize: number = Math.max(1, Number(process.env.ANALYTICS_BATCH_SIZE || 250));
+const analyticsFlushIntervalMs: number = Math.max(500, Number(process.env.ANALYTICS_FLUSH_INTERVAL_MS || 3000));
+const analyticsStreamMaxLen: number = Math.max(1000, Number(process.env.ANALYTICS_STREAM_MAXLEN || 10_000));
+const analyticsClaimIdleMs: number = Math.max(5000, Number(process.env.ANALYTICS_CLAIM_IDLE_MS || 60_000));
+const analyticsVisitorHashSalt: string = String(process.env.ANALYTICS_VISITOR_HASH_SALT || jwtSecret);
+const cronSecret: string = String(process.env.CRON_SECRET || '');
+
 export {
 	nanoidSize,
 	port,
@@ -56,6 +67,15 @@ export {
 	rateLimitWindowMs,
 	rateLimitRequests,
 	trendingTopN,
-	neverExpiresAt
+	neverExpiresAt,
+	analyticsStreamKey,
+	analyticsDlqStreamKey,
+	analyticsConsumerGroup,
+	analyticsBatchSize,
+	analyticsFlushIntervalMs,
+	analyticsStreamMaxLen,
+	analyticsClaimIdleMs,
+	analyticsVisitorHashSalt,
+	cronSecret,
 };
 

@@ -25,7 +25,7 @@
       "destination": { "service": "frontend" }
     },
     {
-      "source": "/(analytics|login|register|my-urls|not-found)",
+      "source": "/(analytics|analytics/.*|login|register|my-urls|not-found)",
       "destination": "/index.html"
     },
     {

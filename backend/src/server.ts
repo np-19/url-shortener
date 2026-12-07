@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import { port, frontendUrl } from "./config/constants.js";
 import { connectDB } from "./config/mongo.js";
-import { connectRedis } from "./config/redis.js";
+import { connectRedis, disconnectRedis } from "./config/redis.js";
 import urlRoutes from "./routes/url_routes.js";
 import authRoutes from "./routes/auth_routes.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
@@ -10,9 +10,15 @@ import { rateLimiterMiddleware } from "./middlewares/rateLimiter.js";
 import { wrapAsync } from "./utils/wrapAsync.js";
 import { redirectUrlController } from "./controllers/url_controller.js";
 import { performanceLogger } from "./middlewares/performace.logger.js";
+import {
+  startAnalyticsStreamWorker,
+  stopAnalyticsStreamWorker,
+} from "./services/analytics_stream_service.js";
 
 const app = express();
 
+// Trust first proxy hop (Vercel / Nginx / Docker) so req.ip and geo headers resolve accurately
+app.set("trust proxy", 1);
 
 // ==================== Middlewares ====================
 
@@ -41,6 +47,7 @@ const initializeDependencies = (): Promise<void> => {
       console.log("MongoDB connected");
       await connectRedis();
       console.log("Redis connected");
+      startAnalyticsStreamWorker();
     })().catch((error) => {
       initializationPromise = null;
       throw error;
@@ -69,7 +76,7 @@ app.use("/api", urlRoutes);
 
 app.get("/:shortId", wrapAsync(redirectUrlController));
 
-app.use((req, res) => {
+app.use((_req, res) => {
   res.status(404).json({ message: "Route not found" });
 });
 
@@ -79,10 +86,26 @@ app.use(errorHandler);
 
 const startServer = async () => {
   try {
-    await initializeDependencies(); 
-    app.listen(port, () => {
+    await initializeDependencies();
+    const server = app.listen(port, () => {
       console.log(`Server running on http://localhost:${port}`);
     });
+
+    const gracefulShutdown = async (signal: string) => {
+      console.log(`${signal} received, flushing pending analytics stream events...`);
+      try {
+        await stopAnalyticsStreamWorker();
+        await disconnectRedis();
+      } catch (err) {
+        console.error("Error during graceful shutdown:", err);
+      } finally {
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 3000).unref();
+      }
+    };
+
+    process.once("SIGINT", () => void gracefulShutdown("SIGINT"));
+    process.once("SIGTERM", () => void gracefulShutdown("SIGTERM"));
   } catch (err) {
     console.error("Failed to start server");
     console.error(err);

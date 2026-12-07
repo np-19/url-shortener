@@ -7,7 +7,7 @@ interface AnalyticsStatsGridProps {
 }
 
 const AnalyticsStatsGrid = ({ analytics }: AnalyticsStatsGridProps) => (
-  <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
     {getAnalyticsStatConfig(analytics).map((stat) => (
       <AnalyticsStatCard key={stat.title} {...stat} />
     ))}

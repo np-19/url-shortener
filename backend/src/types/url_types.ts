@@ -5,8 +5,10 @@ export interface CreateUrlRecord { //stored in DB
 }
 
 export interface CachedUrl {
-	originalUrl: string;
+  originalUrl: string;
+  userId?: string;
 }
+
 
 
 

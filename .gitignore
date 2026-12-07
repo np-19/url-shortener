@@ -4,3 +4,7 @@ API_DOCS.md
 .gitignore
 REDIS_SETUP_GUIDE.md
 LICENSE
+notes/
+AGENTS.md
+AGENT.md
+agents.md
