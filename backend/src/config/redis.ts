@@ -16,8 +16,7 @@ export const connectRedis = async (): Promise<void> => {
 	if (Date.now() - lastRedisFailureAt < REDIS_RETRY_COOLDOWN_MS) return;
 
 	const client = createClient({
-		username: redisUsername,
-		password: redisPassword,
+		...(redisPassword ? { username: redisUsername, password: redisPassword } : {}),
 		socket: {
 			host: redisHost,
 			port: redisPort,

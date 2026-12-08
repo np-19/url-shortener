@@ -27,14 +27,6 @@ export const isAliasInUseDB = async (shortId: string): Promise<boolean> => {
     return url !== null;
 }
 
-export const getAllUrlsDB = async (cursor?: string, limit: number = 20) : Promise<IUrl[]> => {
-    const query = cursor ? { _id: { $lt: cursor } } : {};
-    const urls: IUrl[] = await UrlModel.find(query)
-        .sort({ _id: -1 })
-        .limit(limit);
-    return urls;
-}
-
 export const getUrlsByUserIdDB = async (userId: string, cursor?: string, limit: number = 20) : Promise<IUrl[]> => {
     const query: any = { userId: getNormalizedUserId(userId) };
     if (cursor) {

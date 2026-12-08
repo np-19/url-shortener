@@ -43,7 +43,6 @@ export interface AnalyticsTimelinePoint {
   humanClicks: number;
   uniqueClicks: number;
   botClicks: number;
-  links: number;
 }
 
 export interface TrendingLinkItem {
@@ -90,13 +89,8 @@ export interface OverviewAnalyticsResponse {
   humanClicks: number;
   uniqueClicks: number;
   botClicks: number;
-  averageClicks: number;
-  topCountry: string | null;
-  topReferrer: string | null;
-  topDevice: string | null;
   trending: TrendingLinkItem[];
   clicksTimeline: AnalyticsTimelinePoint[];
-  clicksDistribution: Array<{ shortId: string; clicks: number; uniqueClicks: number }>;
   breakdowns: AnalyticsBreakdowns;
   pipeline: StreamPipelineMetrics;
   lastUpdated: number;
@@ -119,9 +113,6 @@ export interface LinkAnalyticsResponse {
   uniqueRatePct: number;
   humanRatePct: number;
   peakBucket: { label: string; clicks: number } | null;
-  topCountry: string | null;
-  topReferrer: string | null;
-  topDevice: string | null;
   clicksTimeline: AnalyticsTimelinePoint[];
   breakdowns: AnalyticsBreakdowns;
   pipeline: StreamPipelineMetrics;

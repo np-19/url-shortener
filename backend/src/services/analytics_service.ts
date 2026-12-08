@@ -4,7 +4,6 @@ import {
   ensureLegacyClicksBackfilledDB,
   getAnalyticsBucketsForShortIdDB,
   getAnalyticsBucketsForUserDB,
-  getLinkCreationCountsByBucketDB,
   type LeanAnalyticsBucket,
 } from '../dao/analytics_dao.js';
 import {
@@ -141,8 +140,7 @@ const formatDeviceLabel = (key: string): string => {
 
 const aggregateBuckets = (
   buckets: LeanAnalyticsBucket[],
-  windowCfg: RangeWindowConfig,
-  linkCreationMap?: Map<string, number>
+  windowCfg: RangeWindowConfig
 ): {
   windowClicks: number;
   humanClicks: number;
@@ -154,19 +152,17 @@ const aggregateBuckets = (
 } => {
   const timelineMap = new Map<
     string,
-    { clicks: number; humanClicks: number; uniqueClicks: number; botClicks: number; links: number }
+    { clicks: number; humanClicks: number; uniqueClicks: number; botClicks: number }
   >();
 
   // Pre-seed zero-filled continuous time axis
   for (let i = 0; i < windowCfg.bucketCount; i++) {
     const bucketDate = new Date(windowCfg.startDate.getTime() + i * windowCfg.stepMs);
-    const iso = bucketDate.toISOString();
-    timelineMap.set(iso, {
+    timelineMap.set(bucketDate.toISOString(), {
       clicks: 0,
       humanClicks: 0,
       uniqueClicks: 0,
       botClicks: 0,
-      links: linkCreationMap?.get(iso) ?? 0,
     });
   }
 
@@ -237,7 +233,6 @@ const aggregateBuckets = (
       humanClicks: data.humanClicks,
       uniqueClicks: data.uniqueClicks,
       botClicks: data.botClicks,
-      links: data.links,
     })
   );
 
@@ -271,7 +266,7 @@ export const getOverviewAnalytics = async (
 
   const windowCfg = computeRangeWindow(range);
 
-  const [urlOverview, topUrls, buckets, linkCreationMap, pipeline] = await Promise.all([
+  const [urlOverview, topUrls, buckets, pipeline] = await Promise.all([
     getAnalyticsStatsDB(userId),
     getTopUrlsByUserIdDB(userId, Math.max(trendingTopN, 10)),
     getAnalyticsBucketsForUserDB(
@@ -280,21 +275,10 @@ export const getOverviewAnalytics = async (
       windowCfg.startDate,
       windowCfg.endDate
     ),
-    getLinkCreationCountsByBucketDB(
-      userId,
-      windowCfg.granularity,
-      windowCfg.startDate,
-      windowCfg.endDate
-    ),
     getStreamPipelineMetrics(),
   ]);
 
-  const aggregated = aggregateBuckets(buckets, windowCfg, linkCreationMap);
-
-  const averageClicks =
-    urlOverview.totalUrls > 0
-      ? Math.round((urlOverview.totalClicks / urlOverview.totalUrls) * 10) / 10
-      : 0;
+  const aggregated = aggregateBuckets(buckets, windowCfg);
 
   const trending: TrendingLinkItem[] = topUrls.slice(0, trendingTopN).map((u) => {
     const win = aggregated.perShortIdWindow.get(u.shortId);
@@ -310,15 +294,6 @@ export const getOverviewAnalytics = async (
     };
   });
 
-  const clicksDistribution = topUrls.slice(0, 10).map((u) => {
-    const win = aggregated.perShortIdWindow.get(u.shortId);
-    return {
-      shortId: u.shortId,
-      clicks: u.clicks,
-      uniqueClicks: win?.uniqueClicks ?? 0,
-    };
-  });
-
   return {
     range,
     granularity: windowCfg.granularity,
@@ -329,13 +304,8 @@ export const getOverviewAnalytics = async (
     humanClicks: aggregated.humanClicks,
     uniqueClicks: aggregated.uniqueClicks,
     botClicks: aggregated.botClicks,
-    averageClicks,
-    topCountry: aggregated.breakdowns.countries[0]?.key ?? null,
-    topReferrer: aggregated.breakdowns.referrers[0]?.label ?? null,
-    topDevice: aggregated.breakdowns.devices[0]?.label ?? null,
     trending,
     clicksTimeline: aggregated.timeline,
-    clicksDistribution,
     breakdowns: aggregated.breakdowns,
     pipeline,
     lastUpdated: Date.now(),
@@ -405,9 +375,6 @@ export const getLinkAnalytics = async (
     uniqueRatePct,
     humanRatePct,
     peakBucket,
-    topCountry: aggregated.breakdowns.countries[0]?.key ?? null,
-    topReferrer: aggregated.breakdowns.referrers[0]?.label ?? null,
-    topDevice: aggregated.breakdowns.devices[0]?.label ?? null,
     clicksTimeline: aggregated.timeline,
     breakdowns: aggregated.breakdowns,
     pipeline,

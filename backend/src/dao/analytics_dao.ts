@@ -13,7 +13,7 @@ const toNormalizedObjectId = (id?: string): Types.ObjectId | undefined => {
 };
 
 // MongoDB $inc uses dot-notation, so keys containing '.' or '$' must be escaped safely
-export const encodeBucketMapKey = (rawKey: string): string => {
+const encodeBucketMapKey = (rawKey: string): string => {
   return rawKey
     .replace(/%/g, '%25')
     .replace(/\./g, '%2E')
@@ -191,48 +191,34 @@ export const getAnalyticsBucketsForShortIdDB = async (
     .lean<LeanAnalyticsBucket[]>();
 };
 
-export const getLinkCreationCountsByBucketDB = async (
-  userId: string,
-  granularity: BucketGranularity,
-  startDate: Date,
-  endDate: Date
-): Promise<Map<string, number>> => {
-  const userObjectId = toNormalizedObjectId(userId);
-  if (!userObjectId) {
-    return new Map();
-  }
-
-  const format = granularity === 'hour' ? '%Y-%m-%dT%H:00:00.000Z' : '%Y-%m-%dT00:00:00.000Z';
-  const rows = await UrlModel.aggregate<{ _id: string; count: number }>([
-    {
-      $match: {
-        userId: userObjectId,
-        createdAt: { $gte: startDate, $lte: endDate },
-      },
-    },
-    {
-      $group: {
-        _id: {
-          $dateToString: {
-            format,
-            date: '$createdAt',
-            timezone: 'UTC',
-          },
-        },
-        count: { $sum: 1 },
-      },
-    },
-  ]);
-
-  const map = new Map<string, number>();
-  for (const row of rows) {
-    map.set(row._id, row.count);
-  }
-  return map;
-};
-
 // Track backfilled users in memory so legacy migration checks run at most once per process per user
 const backfilledUsers = new Set<string>();
+
+const buildLegacyBucketOp = (
+  shortId: string,
+  userObjectId: Types.ObjectId,
+  bucketStart: Date,
+  count: number
+) => ({
+  updateOne: {
+    filter: { granularity: 'day', shortId, bucketStart },
+    update: {
+      $setOnInsert: {
+        userId: userObjectId,
+        totalClicks: count,
+        humanClicks: count,
+        botClicks: 0,
+        uniqueClicks: count,
+        countries: { Unknown: count },
+        referrers: { Direct: count },
+        devices: { desktop: count },
+        browsers: { Other: count },
+        os: { Other: count },
+      },
+    },
+    upsert: true,
+  },
+});
 
 /**
  * Idempotently backfills pre-existing legacy `UrlModel.clicksByDate` (or creation-day `clicks`)
@@ -279,59 +265,11 @@ export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<vo
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr) || count <= 0) continue;
         const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
         if (Number.isNaN(bucketStart.getTime())) continue;
-
-        ops.push({
-          updateOne: {
-            filter: {
-              granularity: 'day',
-              shortId: url.shortId,
-              bucketStart,
-            },
-            update: {
-              $setOnInsert: {
-                userId: userObjectId,
-                totalClicks: count,
-                humanClicks: count,
-                botClicks: 0,
-                uniqueClicks: count,
-                countries: { Unknown: count },
-                referrers: { Direct: count },
-                devices: { desktop: count },
-                browsers: { Other: count },
-                os: { Other: count },
-              },
-            },
-            upsert: true,
-          },
-        });
+        ops.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, count));
       }
     } else if (url.clicks > 0 && url.createdAt) {
       const dayStr = new Date(url.createdAt).toISOString().slice(0, 10);
-      const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
-      ops.push({
-        updateOne: {
-          filter: {
-            granularity: 'day',
-            shortId: url.shortId,
-            bucketStart,
-          },
-          update: {
-            $setOnInsert: {
-              userId: userObjectId,
-              totalClicks: url.clicks,
-              humanClicks: url.clicks,
-              botClicks: 0,
-              uniqueClicks: url.clicks,
-              countries: { Unknown: url.clicks },
-              referrers: { Direct: url.clicks },
-              devices: { desktop: url.clicks },
-              browsers: { Other: url.clicks },
-              os: { Other: url.clicks },
-            },
-          },
-          upsert: true,
-        },
-      });
+      ops.push(buildLegacyBucketOp(url.shortId, userObjectId, new Date(`${dayStr}T00:00:00.000Z`), url.clicks));
     }
   }
 

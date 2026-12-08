@@ -191,30 +191,29 @@ const evaluateBatchUniqueness = async (
     try {
       const redis = getRedisClient();
       const pipeline = redis.multi();
-      const humanIndices: number[] = [];
+      const humanEntries: Array<{ idx: number; dayKey: string; hourKey: string }> = [];
       const seenTtlKeys = new Set<string>();
 
       events.forEach((ev, idx) => {
         if (ev.isBot) return;
-        humanIndices.push(idx);
+        const iso = new Date(ev.timestamp).toISOString();
+        const dayKey = `hll:uv:d:${ev.shortId}:${iso.slice(0, 10)}`;
+        const hourKey = `hll:uv:h:${ev.shortId}:${iso.slice(0, 13)}`;
+        humanEntries.push({ idx, dayKey, hourKey });
 
-        const dayKey = `hll:uv:d:${ev.shortId}:${new Date(ev.timestamp).toISOString().slice(0, 10)}`;
-        const hourKey = `hll:uv:h:${ev.shortId}:${new Date(ev.timestamp).toISOString().slice(0, 13)}`;
-
-        pipeline.pfAdd(dayKey, ev.visitorHash);
-        if (!seenTtlKeys.has(dayKey)) {
-          pipeline.expire(dayKey, HLL_DAY_TTL_SECONDS);
-          seenTtlKeys.add(dayKey);
-        }
-
-        pipeline.pfAdd(hourKey, ev.visitorHash);
-        if (!seenTtlKeys.has(hourKey)) {
-          pipeline.expire(hourKey, HLL_HOUR_TTL_SECONDS);
-          seenTtlKeys.add(hourKey);
+        for (const [key, ttl] of [
+          [dayKey, HLL_DAY_TTL_SECONDS],
+          [hourKey, HLL_HOUR_TTL_SECONDS],
+        ] as const) {
+          pipeline.pfAdd(key, ev.visitorHash);
+          if (!seenTtlKeys.has(key)) {
+            pipeline.expire(key, ttl);
+            seenTtlKeys.add(key);
+          }
         }
       });
 
-      if (humanIndices.length === 0) {
+      if (humanEntries.length === 0) {
         return { uniqueDayFlags, uniqueHourFlags };
       }
 
@@ -223,25 +222,18 @@ const evaluateBatchUniqueness = async (
       let cursor = 0;
       const replaySeenTtl = new Set<string>();
 
-      for (const idx of humanIndices) {
-        const ev = events[idx];
-        const dayKey = `hll:uv:d:${ev.shortId}:${new Date(ev.timestamp).toISOString().slice(0, 10)}`;
-        const hourKey = `hll:uv:h:${ev.shortId}:${new Date(ev.timestamp).toISOString().slice(0, 13)}`;
-
-        const dayAdded = Number(replies[cursor++] ?? 0) === 1;
+      for (const { idx, dayKey, hourKey } of humanEntries) {
+        uniqueDayFlags[idx] = Number(replies[cursor++] ?? 0) === 1;
         if (!replaySeenTtl.has(dayKey)) {
-          cursor++; // skip EXPIRE reply
+          cursor++;
           replaySeenTtl.add(dayKey);
         }
 
-        const hourAdded = Number(replies[cursor++] ?? 0) === 1;
+        uniqueHourFlags[idx] = Number(replies[cursor++] ?? 0) === 1;
         if (!replaySeenTtl.has(hourKey)) {
-          cursor++; // skip EXPIRE reply
+          cursor++;
           replaySeenTtl.add(hourKey);
         }
-
-        uniqueDayFlags[idx] = dayAdded;
-        uniqueHourFlags[idx] = hourAdded;
       }
 
       return { uniqueDayFlags, uniqueHourFlags };

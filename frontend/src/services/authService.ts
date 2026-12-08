@@ -101,10 +101,6 @@ class AuthService {
     localStorage.removeItem('refreshToken');
   }
 
-  isAuthenticated(): boolean {
-    return !!this.getAccessToken();
-  }
-
   async checkEmailAvailability(email: string): Promise<{ available: boolean; message?: string }> {
     const response = await apiClient.get('/auth/check-email', {
       params: { email },

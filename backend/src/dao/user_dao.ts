@@ -27,23 +27,3 @@ export const isEmailInUseDB = async (email: string): Promise<boolean> => {
 export const findUserByIdDB = async (userId: string): Promise<IUser | null> => {
   return await UserModel.findById(userId);
 };
-
-export const getAllUsersDB = async (): Promise<IUser[]> => {
-  return await UserModel.find().select("-password");
-};
-
-export const updateUserDB = async (
-  userId: string,
-  updates: Partial<IUser>
-): Promise<IUser | null> => {
-  return await UserModel.findByIdAndUpdate(
-    userId,
-    { $set: updates },
-    { new: true, runValidators: true }
-  ).select("-password");
-};
-
-export const deleteUserDB = async (userId: string): Promise<boolean> => {
-  const result = await UserModel.findByIdAndDelete(userId);
-  return !!result;
-};

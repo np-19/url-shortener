@@ -1,15 +1,14 @@
-import {generateSnowflakeId} from "./snowflake.js";
+import { generateSnowflakeId } from "./snowflake.js";
+
 const CHARSET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const BASE = 62;
+const BASE = 62n;
 
 export function generateShortId(): string {
-    let shortUrl = "";
-    let snowflakeId = BigInt(generateSnowflakeId());
-    // Convert base-10 number to base-62 string
-    while (snowflakeId > 0n) {
-        let remainder = snowflakeId % BigInt(BASE);
-        shortUrl = CHARSET[Number(remainder)] + shortUrl;
-        snowflakeId = snowflakeId / BigInt(BASE);
-    }
-    return shortUrl;
+  let shortUrl = "";
+  let snowflakeId = generateSnowflakeId();
+  while (snowflakeId > 0n) {
+    shortUrl = CHARSET[Number(snowflakeId % BASE)] + shortUrl;
+    snowflakeId /= BASE;
+  }
+  return shortUrl;
 }

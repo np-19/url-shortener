@@ -1,5 +1,5 @@
 // List of reserved API endpoints and protected paths that cannot be used as custom aliases
-export const RESERVED_ENDPOINTS = [
+const RESERVED_ENDPOINTS = [
   // API routes
   'api',
   'auth',

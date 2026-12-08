@@ -14,7 +14,6 @@ export const registerController = async (
     throw new ExpressError(`Validation error: ${formatZodError(createUser.error)}`, 400);
   }
   const { name, email, password } = createUser.data;
-  console.log("Registering user:", { name, email }); // Debug log
 
   try {
     const authResponse = await registerUser(name, email, password);

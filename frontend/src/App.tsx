@@ -1,14 +1,9 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { Provider } from 'react-redux';
-import React, { useEffect, useRef, Suspense } from 'react';
-import { store } from './store';
-import { useAppDispatch, useAppSelector } from './store/hooks';
-import { initializeAuth, logoutUser } from './store/slices/authSlice';
-import Header from './components/Header/Header';
-import Footer from './components/Footer/Footer';
-import Container from './components/Container/Container';
-import LoadingBar from './components/LoadingBar';
-import Home from './pages/Home';
+import React, { Suspense, useEffect, useRef } from 'react';
+import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AppShell } from './components/layout/AppShell';
+import { Skeleton } from './components/ui/Skeleton';
+import { useAuthStore } from './store/useAuthStore';
+import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 
@@ -17,131 +12,116 @@ const AnalyticsPage = React.lazy(() => import('./pages/AnalyticsPage'));
 const LinkAnalyticsPage = React.lazy(() => import('./pages/LinkAnalyticsPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
 
-// Protected Route Component
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, loading } = useAppSelector((state) => state.auth);
+function PageSkeleton() {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-8 w-44" />
+      <Skeleton className="h-36 w-full" />
+    </div>
+  );
+}
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, loading } = useAuthStore();
+  const location = useLocation();
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[60vh]">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-forest-500"></div>
-      </div>
-    );
+    return <PageSkeleton />;
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
   return <>{children}</>;
-};
+}
 
-// Guest Route Component (redirect if authenticated)
-const GuestRoute = ({ children }: { children: React.ReactElement }) => {
-  const { isAuthenticated, loading } = useAppSelector((state) => state.auth);
+function GuestRoute({ children }: { children: React.ReactElement }) {
+  const { isAuthenticated, loading } = useAuthStore();
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[60vh]">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-forest-500"></div>
-      </div>
-    );
+    return <PageSkeleton />;
   }
 
-  return !isAuthenticated ? children : <Navigate to="/" />;
-};
+  return !isAuthenticated ? children : <Navigate to="/" replace />;
+}
 
-const AppContent = () => {
-  const dispatch = useAppDispatch();
+function AppRoutes() {
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
+  const logout = useAuthStore((s) => s.logout);
   const initializedRef = useRef(false);
 
   useEffect(() => {
-    if (initializedRef.current) {
-      return;
-    }
-
+    if (initializedRef.current) return;
     initializedRef.current = true;
-    dispatch(initializeAuth());
-  }, [dispatch]);
+    void initializeAuth();
+  }, [initializeAuth]);
 
   useEffect(() => {
     const handleUnauthorized = () => {
-      dispatch(logoutUser());
+      logout();
     };
     window.addEventListener('auth:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
-  }, [dispatch]);
+  }, [logout]);
 
   return (
-    <div className="min-h-screen bg-beige-50 text-silver-800 flex flex-col font-sans selection:bg-forest-500/20 relative">
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white via-beige-50 to-beige-100 -z-10"></div>
-      <Header />
-
-      <main className="flex-1 py-6 sm:py-8 lg:py-12">
-        <Container>
-          <Suspense fallback={<LoadingBar message="Loading page..." />}>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route
-                path="/analytics"
-                element={
-                  <ProtectedRoute>
-                    <AnalyticsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/analytics/:shortId"
-                element={
-                  <ProtectedRoute>
-                    <LinkAnalyticsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/login"
-                element={
-                  <GuestRoute>
-                    <LoginPage />
-                  </GuestRoute>
-                }
-              />
-              <Route
-                path="/register"
-                element={
-                  <GuestRoute>
-                    <RegisterPage />
-                  </GuestRoute>
-                }
-              />
-              <Route
-                path="/my-urls"
-                element={
-                  <ProtectedRoute>
-                    <MyUrlsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/not-found" element={<NotFoundPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Suspense>
-        </Container>
-      </main>
-
-      <Footer />
-    </div>
+    <AppShell>
+      <Suspense fallback={<PageSkeleton />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route
+            path="/my-urls"
+            element={
+              <ProtectedRoute>
+                <MyUrlsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/analytics"
+            element={
+              <ProtectedRoute>
+                <AnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/analytics/:shortId"
+            element={
+              <ProtectedRoute>
+                <LinkAnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/login"
+            element={
+              <GuestRoute>
+                <LoginPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <GuestRoute>
+                <RegisterPage />
+              </GuestRoute>
+            }
+          />
+          <Route path="/not-found" element={<NotFoundPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
+    </AppShell>
   );
-};
+}
 
-const App = () => {
+export default function App() {
   return (
-    <Provider store={store}>
-      <Router>
-        <AppContent />
-      </Router>
-    </Provider>
+    <Router>
+      <AppRoutes />
+    </Router>
   );
-};
-
-export default App;
+}

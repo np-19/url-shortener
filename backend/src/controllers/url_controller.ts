@@ -3,7 +3,6 @@ import { createUrlService } from "../services/url_service.js";
 import { ExpressError } from "../utils/expressError.js";
 import {
   findUrlByShortIdDB,
-  getAllUrlsDB,
   getUrlsByUserIdDB,
   isAliasInUseDB,
 } from "../dao/url_dao.js";
@@ -102,20 +101,6 @@ export const redirectUrlController = async (
   runInBackground(() => enqueueClickEvent(clickEvent), "analytics-stream-enqueue");
 
   res.redirect(originalUrl);
-};
-
-export const getAllUrlsController = async (
-  req: Request,
-  res: Response
-): Promise<void> => {
-  const cursor = req.query.cursor as string | undefined;
-  const limit = parseInt(req.query.limit as string) || 20;
-
-  const urls = await getAllUrlsDB(cursor, limit);
-  const hasMore = urls.length === limit;
-  const nextCursor = hasMore ? urls[urls.length - 1]._id : null;
-
-  res.status(200).json({ urls, nextCursor, hasMore });
 };
 
 export const getMyUrlsController = async (

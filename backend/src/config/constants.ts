@@ -1,7 +1,6 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-const nanoidSize: number = Number(process.env.NANOID_SIZE);
 const port: number = Number(process.env.PORT || 3000);
 const mongoUri: string = String(process.env.MONGO_URI);
 const frontendUrl: string = String(process.env.FRONTEND_URL);
@@ -18,21 +17,15 @@ const redisPort: number = Number(process.env.REDIS_PORT) || 6379;
 const redisUsername: string = String(process.env.REDIS_USERNAME || 'default');
 const redisPassword: string = String(process.env.REDIS_PASSWORD || '');
 
-// Bloom Filter Configuration
-const bloomEstimatedUrls: number = Number(process.env.BLOOM_ESTIMATED_URLS || 1_000_000);
 const bloomBits: number = Number(process.env.BLOOM_BITS || 10_000_000);
 const bloomHashFunctions: number = Number(process.env.BLOOM_HASH_FUNCTIONS || 7);
-const bloomRebuildIntervalMs: number = Number(process.env.BLOOM_REBUILD_INTERVAL_MS || 3_600_000); // 1 hour
 
-// Rate Limiter Configuration
-const rateLimitWindowMs: number = Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000); // 1 minute
+const rateLimitWindowMs: number = Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000);
 const rateLimitRequests: number = Number(process.env.RATE_LIMIT_REQUESTS || 100);
 
-// Analytics Configuration
 const trendingTopN: number = Number(process.env.TRENDING_TOP_N || 10);
 const neverExpiresAt: string = '9999-12-31T23:59:59.999Z';
 
-// Redis Streams Analytics Pipeline Configuration
 const analyticsStreamKey: string = String(process.env.ANALYTICS_STREAM_KEY || 'stream:analytics:clicks');
 const analyticsDlqStreamKey: string = String(process.env.ANALYTICS_DLQ_STREAM_KEY || 'stream:analytics:clicks:dlq');
 const analyticsConsumerGroup: string = String(process.env.ANALYTICS_CONSUMER_GROUP || 'analytics-workers');
@@ -44,7 +37,6 @@ const analyticsVisitorHashSalt: string = String(process.env.ANALYTICS_VISITOR_HA
 const cronSecret: string = String(process.env.CRON_SECRET || '');
 
 export {
-	nanoidSize,
 	port,
 	mongoUri,
 	frontendUrl,
@@ -60,10 +52,8 @@ export {
 	redisPort,
 	redisUsername,
 	redisPassword,
-	bloomEstimatedUrls,
 	bloomBits,
 	bloomHashFunctions,
-	bloomRebuildIntervalMs,
 	rateLimitWindowMs,
 	rateLimitRequests,
 	trendingTopN,
@@ -78,4 +68,3 @@ export {
 	analyticsVisitorHashSalt,
 	cronSecret,
 };
-

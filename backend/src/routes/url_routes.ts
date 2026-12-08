@@ -3,7 +3,6 @@ import {
   checkAliasAvailabilityController,
   createUrlController,
   flushAnalyticsStreamController,
-  getAllUrlsController,
   getAnalyticsController,
   getLinkAnalyticsController,
   getMyUrlsController,
@@ -14,8 +13,6 @@ import { authenticate, optionalAuth } from "../middlewares/auth.js";
 const router = Router();
 
 router.route("/create").post(authenticate, wrapAsync(createUrlController));
-
-router.route("/urls").get(wrapAsync(getAllUrlsController));
 
 router.route("/my-urls").get(authenticate, wrapAsync(getMyUrlsController));
 

@@ -5,20 +5,10 @@ const regionDisplayNames =
     ? new Intl.DisplayNames(['en'], { type: 'region' })
     : null;
 
-export const countryCodeToFlag = (code: string): string => {
-  const upper = code.trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(upper)) {
-    return '🌐';
-  }
-  const first = 0x1f1e6 + (upper.charCodeAt(0) - 65);
-  const second = 0x1f1e6 + (upper.charCodeAt(1) - 65);
-  return String.fromCodePoint(first, second);
-};
-
-export const formatCountryLabel = (code: string): { flag: string; name: string } => {
+export const formatCountryLabel = (code: string): { code: string; name: string } => {
   const upper = code.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(upper) || upper === 'UNKNOWN') {
-    return { flag: '🌐', name: 'Unknown / Local Network' };
+    return { code: '--', name: 'Unknown / Local Network' };
   }
 
   let name = upper;
@@ -29,7 +19,7 @@ export const formatCountryLabel = (code: string): { flag: string; name: string }
   }
 
   return {
-    flag: countryCodeToFlag(upper),
+    code: upper,
     name,
   };
 };

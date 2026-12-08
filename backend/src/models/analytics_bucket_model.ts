@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
 import type { BucketGranularity } from '../types/analytics_types.js';
 
-export interface IUrlAnalyticsBucket extends Document {
+interface IUrlAnalyticsBucket extends Document {
   shortId: string;
   userId?: Types.ObjectId;
   granularity: BucketGranularity;

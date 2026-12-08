@@ -4,51 +4,34 @@ import { ExpressError } from "../utils/expressError.js";
 
 export const authenticate = (
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): void => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return next(new ExpressError("No token provided", 401));
+  }
+
   try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      throw new ExpressError("No token provided", 401);
-    }
-
-    const token = authHeader.split(" ")[1];
-
-    try {
-      const decoded = verifyAccessToken(token);
-      req.user = decoded;
-      next();
-    } catch (error) {
-      throw new ExpressError("Invalid or expired token", 401);
-    }
-  } catch (error) {
-    next(error);
+    req.user = verifyAccessToken(authHeader.split(" ")[1]);
+    next();
+  } catch {
+    next(new ExpressError("Invalid or expired token", 401));
   }
 };
 
 export const optionalAuth = (
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): void => {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
     try {
-      const decoded = verifyAccessToken(token);
-      req.user = decoded;
-    } catch (error) {
-      // If token is invalid, we simply ignore it and proceed without authentication
+      req.user = verifyAccessToken(authHeader.split(" ")[1]);
+    } catch {
+      // Ignore invalid optional tokens
     }
-  }
-  next();
-};
-
-export const authorize = (req: Request, res: Response, next: NextFunction): void => {
-  if (!req.user) {
-    return next(new ExpressError("Unauthorized", 401));
   }
   next();
 };

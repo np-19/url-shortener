@@ -1,36 +1,36 @@
 import { createHash } from "crypto";
 import { UrlModel } from "../models/url_model.js";
 import { ExpressError } from "../utils/expressError.js";
-import { bloomEstimatedUrls, bloomBits, bloomHashFunctions } from "../config/constants.js";
+import { bloomBits, bloomHashFunctions } from "../config/constants.js";
 
-// Bloom filter tuned for ~1,000,000 items and ~1% false-positive rate
-const DEFAULT_N = bloomEstimatedUrls;
-const BLOOM_M = bloomBits; // bits
-const BLOOM_K = bloomHashFunctions;
-
-const BYTE_SIZE = Math.ceil(BLOOM_M / 8);
+const BYTE_SIZE = Math.ceil(bloomBits / 8);
 
 let bitArray = Buffer.alloc(BYTE_SIZE, 0);
 let loaded = false;
-let isHealthy = false; // Track if bloom filter is operational
+let isHealthy = false;
 let loadPromise: Promise<void> | null = null;
 
-const setBloomBits = (shortId: string, target: Buffer = bitArray): void => {
-  const positions = getHashes(shortId);
+// Kirsch-Mitzenmacher double hashing: derive k bit positions from a single SHA-256 digest
+const getHashes = (value: string): number[] => {
+  const digest = createHash("sha256").update(value).digest();
+  const h1 = digest.readUInt32BE(0);
+  const h2 = digest.readUInt32BE(4) | 1;
+  const positions = new Array<number>(bloomHashFunctions);
+  for (let i = 0; i < bloomHashFunctions; i++) {
+    positions[i] = ((h1 + i * h2) >>> 0) % bloomBits;
+  }
+  return positions;
+};
 
-  for (const pos of positions) {
-    const byteIndex = (pos / 8) | 0; //same as Math.floor(pos / 8) but faster
-    const bitIndex = pos % 8;
-    target[byteIndex] = target[byteIndex] | (1 << bitIndex);
+const setBloomBits = (shortId: string, target: Buffer = bitArray): void => {
+  for (const pos of getHashes(shortId)) {
+    target[(pos / 8) | 0] |= 1 << (pos % 8);
   }
 };
 
 const loadFromDatabase = async (): Promise<void> => {
   try {
     const rebuilt = Buffer.alloc(BYTE_SIZE, 0);
-
-    //load url objects as stream to avoid memory issues with large datasets. We only need shortId for bloom filter, so we project that field and exclude _id to reduce data size.
-    //lean() to get plain JS objects instead of Mongoose documents, which is more efficient for this read-only operation. Cursor allows us to iterate through results one at a time without loading everything into memory.
     const cursor = UrlModel.find({}, { shortId: 1, _id: 0 }).lean().cursor();
 
     for await (const doc of cursor) {
@@ -50,10 +50,7 @@ const loadFromDatabase = async (): Promise<void> => {
 };
 
 const ensureLoaded = async (): Promise<void> => {
-  if (loaded) {
-    return;
-  }
-
+  if (loaded) return;
   if (!loadPromise) {
     loadPromise = loadFromDatabase()
       .then(() => {
@@ -63,39 +60,7 @@ const ensureLoaded = async (): Promise<void> => {
         loadPromise = null;
       });
   }
-
   await loadPromise;
-};
-
-export const rebuildBloomFromDatabase = async (): Promise<void> => {
-  if (loadPromise) {
-    await loadPromise;
-    return;
-  }
-
-  loaded = false;
-  await ensureLoaded();
-};
-
-const getHashes = (value: string): number[] => {
-  const hashes: number[] = [];
-
-  for (let i = 0; i < BLOOM_K; i++) {
-    const hash = createHash("sha256")
-      .update(value + i)
-      .digest();
-    
-    const num = hash.readUInt32BE(0);
-    hashes.push(num % BLOOM_M);
-  }
-
-  return hashes;
-};
-
-const getBit = (pos: number): number => {
-  const byteIndex = (pos / 8) | 0;
-  const bitIndex = pos % 8;
-  return (bitArray[byteIndex] >> bitIndex) & 1; // Extract the specific bit
 };
 
 export const addToBloom = async (shortId: string): Promise<void> => {
@@ -110,16 +75,12 @@ export const addToBloom = async (shortId: string): Promise<void> => {
 export const mightExistInBloom = async (shortId: string): Promise<boolean> => {
   try {
     await ensureLoaded();
-    
-    // If bloom filter failed to load, skip the check and assume might exist
-    // This forces a database lookup instead of returning false positives
-    if (!isHealthy) {
-      return true;
-    }
-    
-    const positions = getHashes(shortId);
-    for (const pos of positions) {
-      if (getBit(pos) === 0) return false;
+    if (!isHealthy) return true;
+
+    for (const pos of getHashes(shortId)) {
+      if (((bitArray[(pos / 8) | 0] >> (pos % 8)) & 1) === 0) {
+        return false;
+      }
     }
     return true;
   } catch (err: any) {
@@ -127,9 +88,3 @@ export const mightExistInBloom = async (shortId: string): Promise<boolean> => {
     return true;
   }
 };
-
-export const bloomInfo = (): { m: number; k: number; nEstimate: number } => ({
-  m: BLOOM_M,
-  k: BLOOM_K,
-  nEstimate: DEFAULT_N,
-});

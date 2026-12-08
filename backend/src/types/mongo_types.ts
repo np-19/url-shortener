@@ -1,9 +1,4 @@
-import { Document, Types } from "mongoose";
-
-export interface ICounter extends Document{
-  _id: Types.ObjectId;
-    seq: number;
-}
+import { Document } from "mongoose";
 
 export interface IUrl extends Document {
   originalUrl: string;
@@ -11,7 +6,7 @@ export interface IUrl extends Document {
   clicks: number;
   userId?: string;
   createdAt: Date;
-  expiresAt: Date; 
+  expiresAt: Date;
   updatedAt: Date;
   clicksByDate?: Map<string, number> | Record<string, number>;
 }
