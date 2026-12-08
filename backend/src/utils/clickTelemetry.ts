@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import type { Request } from 'express';
 import { geolocation } from '@vercel/functions';
+import geoip from 'geoip-country';
 import { analyticsVisitorHashSalt, frontendUrl } from '../config/constants.js';
 import type { ClickStreamEvent, DeviceCategory } from '../types/analytics_types.js';
 
@@ -97,7 +98,27 @@ const normalizeCountryCode = (raw?: string | null): string | null => {
   return /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : null;
 };
 
-const extractCountryCode = (req: Request): string => {
+const extractClientIp = (req: Request): string => {
+  const forwarded = req.get('x-forwarded-for');
+  const rawIp = forwarded?.split(',')[0]?.trim() || req.ip || req.socket?.remoteAddress || '0.0.0.0';
+  return rawIp.replace(/^::ffff:/i, '');
+};
+
+const isPrivateOrLoopbackIp = (ip: string): boolean => {
+  if (!ip || ip === '0.0.0.0' || ip === '::1' || ip === '::') return true;
+  if (ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('169.254.')) {
+    return true;
+  }
+  const match172 = ip.match(/^172\.(\d{1,3})\./);
+  if (match172) {
+    const secondOctet = Number(match172[1]);
+    if (secondOctet >= 16 && secondOctet <= 31) return true;
+  }
+  const lower = ip.toLowerCase();
+  return lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd');
+};
+
+const extractCountryCode = (req: Request, clientIp: string): string => {
   const candidates = [
     req.get('x-vercel-ip-country'),
     req.get('cf-ipcountry'),
@@ -117,6 +138,16 @@ const extractCountryCode = (req: Request): string => {
     if (code) return code;
   } catch {
     // Ignore when not running under Vercel Edge/Functions headers
+  }
+
+  if (!isPrivateOrLoopbackIp(clientIp)) {
+    try {
+      const match = geoip.lookup(clientIp);
+      const code = normalizeCountryCode(match?.country);
+      if (code) return code;
+    } catch {
+      // Ignore malformed IP or lookup errors
+    }
   }
 
   return 'Unknown';
@@ -173,9 +204,7 @@ const extractUtmParameters = (
   };
 };
 
-const computeDailyVisitorHash = (req: Request, userAgent: string, timestampMs: number): string => {
-  const forwarded = req.get('x-forwarded-for');
-  const clientIp = forwarded?.split(',')[0]?.trim() || req.ip || req.socket?.remoteAddress || '0.0.0.0';
+const computeDailyVisitorHash = (clientIp: string, userAgent: string, timestampMs: number): string => {
   const utcDay = new Date(timestampMs).toISOString().slice(0, 10);
   return createHash('sha256')
     .update(`${clientIp}|${userAgent}|${utcDay}|${analyticsVisitorHashSalt}`)
@@ -190,6 +219,7 @@ export const buildClickStreamEvent = (
   userId?: string
 ): ClickStreamEvent => {
   const timestamp = Date.now();
+  const clientIp = extractClientIp(req);
   const userAgent = req.get('user-agent') || '';
   const { device, browser, os, isBot } = parseClientEnvironment(
     userAgent,
@@ -200,13 +230,13 @@ export const buildClickStreamEvent = (
     shortId,
     ...(userId ? { userId } : {}),
     timestamp,
-    country: extractCountryCode(req),
+    country: extractCountryCode(req, clientIp),
     referrer: extractNormalizedReferrer(req),
     device,
     browser,
     os,
     isBot,
-    visitorHash: computeDailyVisitorHash(req, userAgent, timestamp),
+    visitorHash: computeDailyVisitorHash(clientIp, userAgent, timestamp),
     ...extractUtmParameters(req, originalUrl),
   };
 };
