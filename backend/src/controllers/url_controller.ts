@@ -5,9 +5,22 @@ import {
   findUrlByShortIdDB,
   getUrlsByUserIdDB,
   isAliasInUseDB,
+  softDeleteUrlByShortIdDB,
+  updateUrlByShortIdDB,
 } from "../dao/url_dao.js";
-import { getCachedUrl, setCachedUrl } from "../services/cache_service.js";
-import { addToBloom, mightExistInBloom } from "../services/bloom_service.js";
+import {
+  deleteCachedUrl,
+  getCachedUrl,
+  setCachedNotFound,
+  setCachedUrl,
+} from "../services/cache_service.js";
+import {
+  addToCuckoo,
+  getCuckooStatus,
+  mightExistInCuckoo,
+  rebuildCuckooFilter,
+  removeFromCuckoo,
+} from "../services/cuckoo_service.js";
 import {
   getLinkAnalytics,
   getOverviewAnalytics,
@@ -19,12 +32,43 @@ import {
   getStreamPipelineMetrics,
 } from "../services/analytics_stream_service.js";
 import type { CreateUrlRecord } from "../types/url_types.js";
-import { createUrlSchema, type CreateUrlInput } from "../validations/url_val.js";
+import {
+  createUrlSchema,
+  updateUrlSchema,
+  type CreateUrlInput,
+  type UpdateUrlInput,
+} from "../validations/url_val.js";
 import { formatZodError } from "../utils/zodError.js";
 import { cronSecret, frontendUrl, neverExpiresAt } from "../config/constants.js";
 import { isReservedEndpoint } from "../utils/reservedEndpoints.js";
 import { runInBackground } from "../utils/background.js";
 import { buildClickStreamEvent } from "../utils/clickTelemetry.js";
+
+const assertNotSelfRedirect = (targetUrl: string, req: Request): void => {
+  try {
+    const parsedTarget = new URL(targetUrl);
+    const targetHost = parsedTarget.host.toLowerCase();
+    const requestHost = (req.get("host") || "").toLowerCase();
+
+    if (requestHost && targetHost === requestHost) {
+      throw new ExpressError("Destination URL cannot point to this shortener domain", 400);
+    }
+
+    if (frontendUrl) {
+      try {
+        const frontendHost = new URL(frontendUrl).host.toLowerCase();
+        if (frontendHost && targetHost === frontendHost) {
+          throw new ExpressError("Destination URL cannot point to this application domain", 400);
+        }
+      } catch (err) {
+        if (err instanceof ExpressError) throw err;
+      }
+    }
+  } catch (err) {
+    if (err instanceof ExpressError) throw err;
+    throw new ExpressError("Invalid destination URL", 400);
+  }
+};
 
 export const createUrlController = async (
   req: Request,
@@ -36,6 +80,8 @@ export const createUrlController = async (
   }
 
   const { originalUrl, expiresAt, customAlias }: CreateUrlInput = urlData.data;
+  assertNotSelfRedirect(originalUrl, req);
+
   const expiresAtDate =
     expiresAt === 0 ? new Date(neverExpiresAt) : new Date(Date.now() + expiresAt * 1000);
   if (expiresAt > 0 && expiresAtDate.getTime() <= Date.now()) {
@@ -51,13 +97,88 @@ export const createUrlController = async (
 
   const shortId = await createUrlService(urlToSave, customAlias);
 
-  // Store in cache with TTL + owner userId so cache hits attribute analytics without DB reads
+  // Store in cache with bounded safety TTL + owner userId so cache hits attribute analytics without DB reads
   await setCachedUrl(shortId, urlToSave.originalUrl, urlToSave.expiresAt, userId);
 
-  // Add new shortId to Bloom filter in background (kept alive on Vercel via waitUntil)
-  runInBackground(() => addToBloom(shortId), "bloom-add");
+  // Register slug in shared Redis Cuckoo filter (idempotent CF.ADDNX)
+  runInBackground(() => addToCuckoo(shortId), "cuckoo-add");
 
   res.status(201).send({ shortId });
+};
+
+export const updateUrlController = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new ExpressError("Unauthorized", 401);
+  }
+
+  const shortId = String(req.params.shortId ?? "").trim();
+  if (!shortId) {
+    throw new ExpressError("Short ID is required", 400);
+  }
+
+  const parsed = updateUrlSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ExpressError(`Validation error: ${formatZodError(parsed.error)}`, 400);
+  }
+
+  const { originalUrl, expiresAt }: UpdateUrlInput = parsed.data;
+  const updates: { originalUrl?: string; expiresAt?: Date } = {};
+
+  if (originalUrl !== undefined) {
+    assertNotSelfRedirect(originalUrl, req);
+    updates.originalUrl = originalUrl;
+  }
+
+  if (expiresAt !== undefined) {
+    const expiresAtDate =
+      expiresAt === 0 ? new Date(neverExpiresAt) : new Date(Date.now() + expiresAt * 1000);
+    if (expiresAt > 0 && expiresAtDate.getTime() <= Date.now()) {
+      throw new ExpressError("Expiration time must be in the future", 400);
+    }
+    updates.expiresAt = expiresAtDate;
+  }
+
+  const updated = await updateUrlByShortIdDB(shortId, userId, updates);
+  if (!updated) {
+    throw new ExpressError("Link not found or already expired", 404);
+  }
+
+  // Invalidate Redis cache AFTER MongoDB write succeeds so next redirect reads fresh data
+  await deleteCachedUrl(shortId);
+
+  res.status(200).json({ url: updated });
+};
+
+export const deleteUrlController = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new ExpressError("Unauthorized", 401);
+  }
+
+  const shortId = String(req.params.shortId ?? "").trim();
+  if (!shortId) {
+    throw new ExpressError("Short ID is required", 400);
+  }
+
+  const deleted = await softDeleteUrlByShortIdDB(shortId, userId);
+  if (!deleted) {
+    throw new ExpressError("Link not found", 404);
+  }
+
+  // Remove live cache entry, write short negative-cache tombstone, and remove from Cuckoo filter.
+  // Safe to call CF.DEL here because softDeleteUrlByShortIdDB guarantees at-most-once deletion.
+  await deleteCachedUrl(shortId);
+  await setCachedNotFound(shortId);
+  runInBackground(() => removeFromCuckoo(shortId), "cuckoo-del");
+
+  res.status(200).json({ deleted: true, shortId });
 };
 
 export const redirectUrlController = async (
@@ -66,23 +187,36 @@ export const redirectUrlController = async (
 ): Promise<void> => {
   const { shortId } = req.params;
 
-  // Fast negative check using Bloom filter to avoid unnecessary DB lookups
-  const mightExist = await mightExistInBloom(shortId);
-  if (!mightExist) {
-    res.redirect(`${frontendUrl}/not-found`);
+  // Prevent browser/CDN caching so edits, deletions, and click analytics always stay accurate
+  res.setHeader("Cache-Control", "no-store");
+
+  const cacheResult = await getCachedUrl(shortId);
+  if (cacheResult.status === "not_found") {
+    res.redirect(302, `${frontendUrl}/not-found`);
     return;
   }
 
-  const cached = await getCachedUrl(shortId);
   let originalUrl = "";
-  let ownerUserId: string | undefined = cached?.userId;
+  let ownerUserId: string | undefined;
 
-  if (cached) {
-    originalUrl = cached.originalUrl;
+  if (cacheResult.status === "hit") {
+    originalUrl = cacheResult.data.originalUrl;
+    ownerUserId = cacheResult.data.userId;
   } else {
+    // Only check Cuckoo filter on cache miss so hot redirects stay at 1 Redis RTT
+    const mightExist = await mightExistInCuckoo(shortId);
+    if (!mightExist) {
+      runInBackground(() => setCachedNotFound(shortId), "cache-negative");
+      res.redirect(302, `${frontendUrl}/not-found`);
+      return;
+    }
+
     const url = await findUrlByShortIdDB(shortId);
-    if (!url || new Date(url.expiresAt).getTime() <= Date.now()) {
-      res.redirect(`${frontendUrl}/not-found`);
+    if (!url || url.deletedAt || new Date(url.expiresAt).getTime() <= Date.now()) {
+      // Never call CF.DEL here: concurrent reads on an expired doc or a false-positive miss
+      // could trigger duplicate CF.DEL and corrupt a colliding live fingerprint.
+      runInBackground(() => setCachedNotFound(shortId), "cache-negative");
+      res.redirect(302, `${frontendUrl}/not-found`);
       return;
     }
 
@@ -100,7 +234,7 @@ export const redirectUrlController = async (
   const clickEvent = buildClickStreamEvent(req, shortId, originalUrl, ownerUserId);
   runInBackground(() => enqueueClickEvent(clickEvent), "analytics-stream-enqueue");
 
-  res.redirect(originalUrl);
+  res.redirect(302, originalUrl);
 };
 
 export const getMyUrlsController = async (
@@ -176,6 +310,25 @@ export const flushAnalyticsStreamController = async (
   res.status(200).json({
     ...result,
     pipeline,
+  });
+};
+
+export const rebuildCuckooFilterController = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const authHeader = req.get("authorization") || "";
+  const hasValidCronSecret =
+    Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`;
+
+  if (!req.user?.userId && !hasValidCronSecret) {
+    throw new ExpressError("Unauthorized", 401);
+  }
+
+  const result = await rebuildCuckooFilter();
+  res.status(200).json({
+    ...result,
+    status: getCuckooStatus(),
   });
 };
 

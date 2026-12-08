@@ -14,6 +14,11 @@ import {
   startAnalyticsStreamWorker,
   stopAnalyticsStreamWorker,
 } from "./services/analytics_stream_service.js";
+import {
+  initCuckooFilter,
+  startCuckooRebuildScheduler,
+  stopCuckooRebuildScheduler,
+} from "./services/cuckoo_service.js";
 
 const app = express();
 
@@ -57,6 +62,7 @@ const initializeDependencies = (): Promise<void> => {
       console.log("MongoDB connected");
       await connectRedis();
       console.log("Redis connected");
+      void initCuckooFilter().then(() => startCuckooRebuildScheduler());
       startAnalyticsStreamWorker();
     })().catch((error) => {
       initializationPromise = null;
@@ -104,6 +110,7 @@ const startServer = async () => {
     const gracefulShutdown = async (signal: string) => {
       console.log(`${signal} received, flushing pending analytics stream events...`);
       try {
+        stopCuckooRebuildScheduler();
         await stopAnalyticsStreamWorker();
         await disconnectRedis();
       } catch (err) {

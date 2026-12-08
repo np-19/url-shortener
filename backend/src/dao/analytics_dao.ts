@@ -96,14 +96,18 @@ export const flushCoalescedAnalyticsDB = async (
       $inc: incFields,
     };
 
+    const setOnInsert: Record<string, any> = {};
     if (userObjectId) {
-      updateDoc.$set = { userId: userObjectId };
+      // Never overwrite ownership on an existing bucket; only set on initial insert
+      setOnInsert.userId = userObjectId;
     }
 
     if (bucket.granularity === 'hour') {
-      updateDoc.$setOnInsert = {
-        expiresAt: new Date(bucket.bucketStart.getTime() + HOURLY_BUCKET_TTL_MS),
-      };
+      setOnInsert.expiresAt = new Date(bucket.bucketStart.getTime() + HOURLY_BUCKET_TTL_MS);
+    }
+
+    if (Object.keys(setOnInsert).length > 0) {
+      updateDoc.$setOnInsert = setOnInsert;
     }
 
     bucketOps.push({

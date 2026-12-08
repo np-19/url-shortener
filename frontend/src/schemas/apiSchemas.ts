@@ -44,6 +44,21 @@ export const urlDataSchema = z
   })
   .strict();
 
+export const updateUrlDataSchema = z
+  .object({
+    originalUrl: z.string().trim().url('Please enter a valid URL').optional(),
+    expiresAt: z.coerce
+      .number()
+      .int('Expiration time must be a whole number of seconds')
+      .min(VALIDATION_RULES.expiresAtSeconds.min, 'Expiration time must be non-negative')
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.originalUrl !== undefined || data.expiresAt !== undefined,
+    'At least one field must be updated'
+  );
+
 const userSchema = z
   .object({
     id: z.string(),
@@ -122,6 +137,19 @@ export const urlsResponseSchema = z
   })
   .strict();
 
+export const updateUrlResponseSchema = z
+  .object({
+    url: urlItemSchema,
+  })
+  .strict();
+
+export const deleteUrlResponseSchema = z
+  .object({
+    deleted: z.boolean(),
+    shortId: z.string(),
+  })
+  .strict();
+
 export const apiErrorSchema = z
   .object({
     message: z.string().optional(),
@@ -132,8 +160,11 @@ export const apiErrorSchema = z
 export type RegisterData = z.infer<typeof registerDataSchema>;
 export type LoginData = z.infer<typeof loginDataSchema>;
 export type UrlData = z.infer<typeof urlDataSchema>;
+export type UpdateUrlData = z.infer<typeof updateUrlDataSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;
 export type UserResponse = z.infer<typeof userResponseSchema>;
 export type UrlResponse = z.infer<typeof urlResponseSchema>;
 export type UrlItem = z.infer<typeof urlItemSchema>;
 export type UrlsResponse = z.infer<typeof urlsResponseSchema>;
+export type UpdateUrlResponse = z.infer<typeof updateUrlResponseSchema>;
+export type DeleteUrlResponse = z.infer<typeof deleteUrlResponseSchema>;

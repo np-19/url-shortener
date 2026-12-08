@@ -29,6 +29,10 @@ const urlSchema: Schema = new Schema<IUrl>(
             type: Date,
             required: true
         },
+        deletedAt: {
+            type: Date,
+            default: null
+        },
         clicksByDate: {
             type: Map,
             of: Number,

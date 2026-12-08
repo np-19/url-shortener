@@ -17,10 +17,12 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { usePaginatedUrls } from '../hooks/usePaginatedUrls';
@@ -47,6 +49,8 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs';
 import { IconTooltipButton } from '../components/ui/Tooltip';
 import { cn } from '../components/ui/cn';
 import { QuickShortenDialog } from '../components/url/QuickShortenDialog';
+import { EditLinkDialog, type EditLinkTarget } from '../components/url/EditLinkDialog';
+import { DeleteLinkDialog, type DeleteLinkTarget } from '../components/url/DeleteLinkDialog';
 
 type StatusFilter = 'all' | LinkStatus;
 
@@ -68,6 +72,8 @@ export default function MyUrlsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [qrTarget, setQrTarget] = useState<QrTarget | null>(null);
+  const [editTarget, setEditTarget] = useState<EditLinkTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteLinkTarget | null>(null);
   const [quickShortenOpen, setQuickShortenOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
 
@@ -251,6 +257,31 @@ export default function MyUrlsPage() {
                 icon={<BarChart3 className="h-3.5 w-3.5" />}
                 onClick={() => navigate(`/analytics/${encodeURIComponent(item.shortId)}`)}
               />
+              {getLinkStatus(item.expiresAt) !== 'expired' && (
+                <IconTooltipButton
+                  label="Edit link"
+                  icon={<Pencil className="h-3.5 w-3.5" />}
+                  onClick={() =>
+                    setEditTarget({
+                      shortId: item.shortId,
+                      originalUrl: item.originalUrl,
+                      expiresAt: item.expiresAt,
+                    })
+                  }
+                />
+              )}
+              <IconTooltipButton
+                label="Delete link"
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                className="hover:text-[#C5283D] hover:bg-[#FCECEF]/80"
+                onClick={() =>
+                  setDeleteTarget({
+                    shortId: item.shortId,
+                    originalUrl: item.originalUrl,
+                    clicks: item.clicks,
+                  })
+                }
+              />
             </div>
           );
         },
@@ -278,7 +309,9 @@ export default function MyUrlsPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (quickShortenOpen || Boolean(qrTarget)) return;
+      if (quickShortenOpen || Boolean(qrTarget) || Boolean(editTarget) || Boolean(deleteTarget)) {
+        return;
+      }
 
       if (e.key === '/' && !isEditableTarget(e.target)) {
         e.preventDefault();
@@ -329,7 +362,7 @@ export default function MyUrlsPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focusedIndex, navigate, qrTarget, quickShortenOpen, sortedRows]);
+  }, [deleteTarget, editTarget, focusedIndex, navigate, qrTarget, quickShortenOpen, sortedRows]);
 
   return (
     <div className="space-y-4">
@@ -608,6 +641,31 @@ export default function MyUrlsPage() {
                           icon={<ExternalLink className="h-3.5 w-3.5" />}
                           onClick={() => window.open(shortUrl, '_blank', 'noopener,noreferrer')}
                         />
+                        {getLinkStatus(item.expiresAt) !== 'expired' && (
+                          <IconTooltipButton
+                            label="Edit"
+                            icon={<Pencil className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              setEditTarget({
+                                shortId: item.shortId,
+                                originalUrl: item.originalUrl,
+                                expiresAt: item.expiresAt,
+                              })
+                            }
+                          />
+                        )}
+                        <IconTooltipButton
+                          label="Delete"
+                          icon={<Trash2 className="h-3.5 w-3.5" />}
+                          className="hover:text-[#C5283D] hover:bg-[#FCECEF]/80"
+                          onClick={() =>
+                            setDeleteTarget({
+                              shortId: item.shortId,
+                              originalUrl: item.originalUrl,
+                              clicks: item.clicks,
+                            })
+                          }
+                        />
                       </div>
                     </div>
                   </div>
@@ -646,6 +704,22 @@ export default function MyUrlsPage() {
       />
 
       <QuickShortenDialog open={quickShortenOpen} onOpenChange={setQuickShortenOpen} />
+
+      <EditLinkDialog
+        target={editTarget}
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => {
+          if (!open) setEditTarget(null);
+        }}
+      />
+
+      <DeleteLinkDialog
+        target={deleteTarget}
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, ExternalLink, QrCode } from 'lucide-react';
+import { ArrowLeft, Check, Copy, ExternalLink, Pencil, QrCode, Trash2 } from 'lucide-react';
 import { useLinkAnalytics, type AnalyticsRange } from '../hooks/useAnalytics';
 import urlService from '../services/urlService';
 import { formatBucketTooltipTitle } from '../utils/analyticsFormatters';
@@ -18,12 +18,16 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { QrCodeDialog } from '../components/ui/QrCodeDialog';
 import { Skeleton } from '../components/ui/Skeleton';
 import { StatusIndicator } from '../components/ui/StatusIndicator';
+import { EditLinkDialog } from '../components/url/EditLinkDialog';
+import { DeleteLinkDialog } from '../components/url/DeleteLinkDialog';
 
 export default function LinkAnalyticsPage() {
   const { shortId } = useParams<{ shortId: string }>();
   const navigate = useNavigate();
   const [range, setRange] = useState<AnalyticsRange>('30d');
   const [qrOpen, setQrOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const { analytics, loading, isRefreshing, error, refresh } = useLinkAnalytics(shortId, range);
@@ -149,6 +153,21 @@ export default function LinkAnalyticsPage() {
                 <ExternalLink className="h-3.5 w-3.5" />
                 Open
               </Button>
+              {getLinkStatus(analytics.link.expiresAt) !== 'expired' && (
+                <Button variant="obsidian" size="sm" onClick={() => setEditOpen(true)}>
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
+              )}
+              <Button
+                variant="obsidian"
+                size="sm"
+                className="hover:border-[#C5283D]/60 hover:text-[#FCA5A5]"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Button>
             </div>
           </div>
 
@@ -189,6 +208,27 @@ export default function LinkAnalyticsPage() {
             }}
             open={qrOpen}
             onOpenChange={setQrOpen}
+          />
+
+          <EditLinkDialog
+            target={{
+              shortId: analytics.link.shortId,
+              originalUrl: analytics.link.originalUrl,
+              expiresAt: analytics.link.expiresAt,
+            }}
+            open={editOpen}
+            onOpenChange={setEditOpen}
+          />
+
+          <DeleteLinkDialog
+            target={{
+              shortId: analytics.link.shortId,
+              originalUrl: analytics.link.originalUrl,
+              clicks: analytics.link.totalClicksAllTime,
+            }}
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            onDeleted={() => navigate('/my-urls', { replace: true })}
           />
         </>
       ) : null}

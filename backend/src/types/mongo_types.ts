@@ -7,6 +7,7 @@ export interface IUrl extends Document {
   userId?: string;
   createdAt: Date;
   expiresAt: Date;
+  deletedAt?: Date | null;
   updatedAt: Date;
   clicksByDate?: Map<string, number> | Record<string, number>;
 }

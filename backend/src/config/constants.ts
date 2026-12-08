@@ -17,8 +17,15 @@ const redisPort: number = Number(process.env.REDIS_PORT) || 6379;
 const redisUsername: string = String(process.env.REDIS_USERNAME || 'default');
 const redisPassword: string = String(process.env.REDIS_PASSWORD || '');
 
-const bloomBits: number = Number(process.env.BLOOM_BITS || 10_000_000);
-const bloomHashFunctions: number = Number(process.env.BLOOM_HASH_FUNCTIONS || 7);
+const cuckooFilterKey: string = String(process.env.CUCKOO_FILTER_KEY || 'cf:urls');
+const cuckooCapacity: number = Math.max(1024, Number(process.env.CUCKOO_CAPACITY || 1_000_000));
+const cuckooBucketSize: number = Math.max(2, Number(process.env.CUCKOO_BUCKET_SIZE || 4));
+const cuckooMaxIterations: number = Math.max(20, Number(process.env.CUCKOO_MAX_ITERATIONS || 500));
+const cuckooExpansion: number = Math.max(1, Number(process.env.CUCKOO_EXPANSION || 2));
+const cuckooRebuildIntervalMs: number = Math.max(
+	60_000,
+	Number(process.env.CUCKOO_REBUILD_INTERVAL_MS || 24 * 60 * 60 * 1000)
+);
 
 const rateLimitWindowMs: number = Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000);
 const rateLimitRequests: number = Number(process.env.RATE_LIMIT_REQUESTS || 100);
@@ -52,8 +59,12 @@ export {
 	redisPort,
 	redisUsername,
 	redisPassword,
-	bloomBits,
-	bloomHashFunctions,
+	cuckooFilterKey,
+	cuckooCapacity,
+	cuckooBucketSize,
+	cuckooMaxIterations,
+	cuckooExpansion,
+	cuckooRebuildIntervalMs,
 	rateLimitWindowMs,
 	rateLimitRequests,
 	trendingTopN,

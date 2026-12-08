@@ -4,9 +4,15 @@ import authService from './authService';
 import apiClient from './apiClient';
 import {
   apiErrorSchema,
+  deleteUrlResponseSchema,
+  updateUrlDataSchema,
+  updateUrlResponseSchema,
   urlDataSchema,
   urlResponseSchema,
   urlsResponseSchema,
+  type DeleteUrlResponse,
+  type UpdateUrlData,
+  type UpdateUrlResponse,
   type UrlData,
   type UrlItem,
   type UrlResponse,
@@ -72,10 +78,57 @@ const urlService = {
     }
   },
 
+  async updateUrl(shortId: string, data: UpdateUrlData): Promise<UpdateUrlResponse> {
+    const validated = updateUrlDataSchema.safeParse(data);
+    if (!validated.success) {
+      throw new Error(validated.error.issues[0]?.message ?? 'Invalid update payload');
+    }
+
+    if (!authService.getAccessToken()) {
+      throw new Error('You must be logged in to update links');
+    }
+
+    try {
+      const response = await apiClient.patch(`/urls/${encodeURIComponent(shortId)}`, validated.data);
+      const result = updateUrlResponseSchema.safeParse(response.data);
+      if (!result.success) {
+        throw new Error('Unexpected response format while updating link');
+      }
+      return result.data;
+    } catch (error) {
+      throw new Error(getApiErrorMessage(error, 'Failed to update link'));
+    }
+  },
+
+  async deleteUrl(shortId: string): Promise<DeleteUrlResponse> {
+    if (!authService.getAccessToken()) {
+      throw new Error('You must be logged in to delete links');
+    }
+
+    try {
+      const response = await apiClient.delete(`/urls/${encodeURIComponent(shortId)}`);
+      const result = deleteUrlResponseSchema.safeParse(response.data);
+      if (!result.success) {
+        throw new Error('Unexpected response format while deleting link');
+      }
+      return result.data;
+    } catch (error) {
+      throw new Error(getApiErrorMessage(error, 'Failed to delete link'));
+    }
+  },
+
   getShortUrl(shortId: string): string {
     return `${constants.backendUrl}/${shortId}`;
   },
 };
 
 export default urlService;
-export type { UrlData, UrlItem, UrlResponse, UrlsResponse };
+export type {
+  DeleteUrlResponse,
+  UpdateUrlData,
+  UpdateUrlResponse,
+  UrlData,
+  UrlItem,
+  UrlResponse,
+  UrlsResponse,
+};
