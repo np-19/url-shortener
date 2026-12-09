@@ -9,6 +9,7 @@ import {
   cuckooRebuildIntervalMs,
 } from "../config/constants.js";
 import { UrlModel } from "../models/url_model.js";
+import { runInBackground } from "../utils/background.js";
 
 const META_KEY = `${cuckooFilterKey}:meta`;
 const HYDRATE_LOCK_KEY = `${cuckooFilterKey}:hydrate_lock`;
@@ -66,6 +67,7 @@ export interface CuckooRebuildResult {
 
 let moduleUnsupported = false;
 let hydrated = false;
+let needsRebuildOnRecovery = false;
 let initPromise: Promise<void> | null = null;
 let lastInitFailureAt = 0;
 let rebuildTimer: ReturnType<typeof setInterval> | null = null;
@@ -358,6 +360,7 @@ export const rebuildCuckooFilter = async (): Promise<CuckooRebuildResult> => {
 
     swapped = true;
     hydrated = true;
+    needsRebuildOnRecovery = false;
 
     // Step 4: Post-swap tail catch-up closes the exact millisecond window during RENAME
     const postSwapCatchUp = await streamQueryIntoFilter(cuckooFilterKey, {
@@ -429,10 +432,21 @@ export const stopCuckooRebuildScheduler = (): void => {
  * fingerprints are never written into the Cuckoo filter.
  */
 export const addToCuckoo = async (shortId: string): Promise<void> => {
-  if (moduleUnsupported || !isRedisReady()) return;
+  if (moduleUnsupported) return;
+  if (!isRedisReady()) {
+    // A slug was persisted to MongoDB while Redis was down; fail open & rebuild on recovery
+    // so persisted Redis filters never serve false negatives for this live link.
+    needsRebuildOnRecovery = true;
+    hydrated = false;
+    return;
+  }
   try {
     await initCuckooFilter();
-    if (moduleUnsupported || !hydrated) return;
+    if (moduleUnsupported) return;
+    if (!hydrated) {
+      needsRebuildOnRecovery = true;
+      return;
+    }
 
     const redis = getRedisClient();
     await redis.sendCommand(["CF.ADDNX", cuckooFilterKey, shortId]);
@@ -441,18 +455,30 @@ export const addToCuckoo = async (shortId: string): Promise<void> => {
       markModuleUnsupportedOnce();
       return;
     }
-    console.warn(`Cuckoo CF.ADDNX failed for ${shortId}:`, err instanceof Error ? err.message : err);
+    needsRebuildOnRecovery = true;
+    hydrated = false;
+    try {
+      const redis = getRedisClient();
+      await redis.del(META_KEY);
+    } catch {
+      // Ignore if Redis is unreachable
+    }
+    console.warn(`Cuckoo CF.ADDNX failed for ${shortId} (marked for rebuild):`, err instanceof Error ? err.message : err);
   }
 };
 
 /**
  * Checks whether a shortId might exist in the shared Redis Cuckoo filter.
  * Fails open (returns true) when Redis or RedisBloom is unavailable, still hydrating,
- * or if Redis was flushed/restarted (triggering automatic re-hydration) — guaranteeing
+ * dirty after a failed insert, or if Redis was flushed/restarted — guaranteeing
  * zero false negatives for live links.
  */
 export const mightExistInCuckoo = async (shortId: string): Promise<boolean> => {
   if (moduleUnsupported || !isRedisReady()) return true;
+  if (needsRebuildOnRecovery) {
+    runInBackground(() => rebuildCuckooFilter(), "cuckoo-recover-rebuild");
+    return true;
+  }
   try {
     if (!hydrated) {
       await initCuckooFilter();
@@ -470,7 +496,7 @@ export const mightExistInCuckoo = async (shortId: string): Promise<boolean> => {
     if (result === -1) {
       // Redis was restarted or flushed: reset hydration state, re-hydrate in background, and fail open
       hydrated = false;
-      void initCuckooFilter();
+      runInBackground(() => initCuckooFilter(), "cuckoo-rehydrate");
       return true;
     }
 

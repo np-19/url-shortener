@@ -466,10 +466,18 @@ export default function MyUrlsPage() {
 
           <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
             <TabsList>
-              <TabsTrigger value="all">All ({summary.total})</TabsTrigger>
-              <TabsTrigger value="active">Active ({summary.active})</TabsTrigger>
-              <TabsTrigger value="expiring">Expiring ({summary.expiring})</TabsTrigger>
-              <TabsTrigger value="expired">Expired ({summary.expired})</TabsTrigger>
+              <TabsTrigger value="all">
+                All{statusFilter === 'all' ? ` (${summary.total})` : ''}
+              </TabsTrigger>
+              <TabsTrigger value="active">
+                Active{statusFilter === 'all' || statusFilter === 'active' ? ` (${summary.active})` : ''}
+              </TabsTrigger>
+              <TabsTrigger value="expiring">
+                Expiring{statusFilter === 'all' || statusFilter === 'expiring' ? ` (${summary.expiring})` : ''}
+              </TabsTrigger>
+              <TabsTrigger value="expired">
+                Expired{statusFilter === 'all' || statusFilter === 'expired' ? ` (${summary.expired})` : ''}
+              </TabsTrigger>
             </TabsList>
           </Tabs>
         </div>

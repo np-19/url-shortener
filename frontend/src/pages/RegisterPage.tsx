@@ -20,7 +20,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   const emailCheck = useAvailabilityCheck({
-    validate: (val) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) ? null : ''),
+    validate: (val) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) ? null : 'Please enter a valid email address.'),
     checkRemote: (val) => authService.checkEmailAvailability(val.toLowerCase()),
     takenMessage: 'An account with this email already exists.',
     errorMessage: 'Could not verify email right now.',

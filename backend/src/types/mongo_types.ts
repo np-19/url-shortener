@@ -1,10 +1,10 @@
-import { Document } from "mongoose";
+import { Document, Types } from "mongoose";
 
 export interface IUrl extends Document {
   originalUrl: string;
   shortId: string;
   clicks: number;
-  userId?: string;
+  userId?: Types.ObjectId | string;
   createdAt: Date;
   expiresAt: Date;
   deletedAt?: Date | null;

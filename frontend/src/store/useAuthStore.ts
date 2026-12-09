@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { queryClient } from '../lib/queryClient';
 import { authService } from '../services';
 
 interface AuthUser {
@@ -73,6 +74,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const response = await authService.login(credentials);
+      queryClient.clear();
       set({
         user: response.data.user,
         isAuthenticated: true,
@@ -92,6 +94,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const response = await authService.register(userData);
+      queryClient.clear();
       set({
         user: response.data.user,
         isAuthenticated: true,
@@ -109,6 +112,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: () => {
     authService.logout();
+    queryClient.clear();
     set({
       user: null,
       isAuthenticated: false,

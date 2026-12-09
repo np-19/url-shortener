@@ -1,5 +1,17 @@
+import axios from 'axios';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import apiClient from '../services/apiClient';
+import { apiErrorSchema } from '../schemas/apiSchemas';
+
+const extractErrorMessage = (error: unknown, fallback: string): string => {
+  if (axios.isAxiosError(error) && error.response) {
+    const parsed = apiErrorSchema.safeParse(error.response.data);
+    if (parsed.success && (parsed.data.message || parsed.data.error)) {
+      return parsed.data.message || parsed.data.error || fallback;
+    }
+  }
+  return error instanceof Error ? error.message : fallback;
+};
 
 export type AnalyticsRange = '24h' | '7d' | '30d' | '90d';
 export type BucketGranularity = 'hour' | 'day';
@@ -78,7 +90,6 @@ interface AnalyticsData {
   botClicks: number;
   clicksTimeline: TimelinePoint[];
   breakdowns: AnalyticsBreakdowns;
-  pipeline: StreamPipelineMetrics;
   lastUpdated: number;
 }
 
@@ -119,7 +130,7 @@ export const useAnalytics = (range: AnalyticsRange = '30d') => {
     analytics: query.data ?? null,
     loading: query.isLoading,
     isRefreshing: query.isFetching && !query.isLoading,
-    error: query.error instanceof Error ? query.error.message : '',
+    error: query.error ? extractErrorMessage(query.error, 'Failed to load analytics') : '',
     refresh: query.refetch,
   };
 };
@@ -142,7 +153,7 @@ export const useLinkAnalytics = (shortId: string | undefined, range: AnalyticsRa
     analytics: query.data ?? null,
     loading: query.isLoading,
     isRefreshing: query.isFetching && !query.isLoading,
-    error: query.error instanceof Error ? query.error.message : '',
+    error: query.error ? extractErrorMessage(query.error, 'Failed to load link analytics') : '',
     refresh: query.refetch,
   };
 };

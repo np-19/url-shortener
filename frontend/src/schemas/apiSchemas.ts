@@ -26,14 +26,29 @@ export const loginDataSchema = z
   })
   .strict();
 
+const destinationUrlSchema = z
+  .string()
+  .trim()
+  .url('Please enter a valid URL')
+  .refine((val) => {
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Only http:// and https:// URLs are allowed');
+
+const expiresAtSecondsSchema = z.coerce
+  .number()
+  .int('Expiration time must be a whole number of seconds')
+  .min(VALIDATION_RULES.expiresAtSeconds.min, 'Expiration time must be non-negative')
+  .max(VALIDATION_RULES.expiresAtSeconds.max, 'Expiration time cannot exceed 10 years');
+
 export const urlDataSchema = z
   .object({
-    originalUrl: z.string().trim().url('Please enter a valid URL'),
-    expiresAt: z.coerce
-      .number()
-      .int('Expiration time must be a whole number of seconds')
-      .min(VALIDATION_RULES.expiresAtSeconds.min, 'Expiration time must be non-negative')
-      .default(0),
+    originalUrl: destinationUrlSchema,
+    expiresAt: expiresAtSecondsSchema.default(0),
     customAlias: z
       .string()
       .trim()
@@ -46,12 +61,8 @@ export const urlDataSchema = z
 
 export const updateUrlDataSchema = z
   .object({
-    originalUrl: z.string().trim().url('Please enter a valid URL').optional(),
-    expiresAt: z.coerce
-      .number()
-      .int('Expiration time must be a whole number of seconds')
-      .min(VALIDATION_RULES.expiresAtSeconds.min, 'Expiration time must be non-negative')
-      .optional(),
+    originalUrl: destinationUrlSchema.optional(),
+    expiresAt: expiresAtSecondsSchema.optional(),
   })
   .strict()
   .refine(

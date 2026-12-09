@@ -23,10 +23,16 @@ export const registerController = async (
       data: authResponse,
     });
   } catch (error: any) {
-    if (error.message.includes("already exists")) {
-      throw new ExpressError(error.message, 409);//409 is custom error code for conflict, which is appropriate for duplicate email registration attempts
+    if (error instanceof ExpressError) {
+      throw error;
     }
-    throw new ExpressError(error.message, 400);
+    if (error?.code === 11000 || error?.message?.includes("already exists")) {
+      throw new ExpressError("User with this email already exists", 409);
+    }
+    if (error?.name === "ValidationError") {
+      throw new ExpressError("Invalid registration data", 400);
+    }
+    throw error;
   }
 };
 
@@ -40,16 +46,12 @@ export const loginController = async (
   }
   const { email, password } = loginData.data;
 
-  try {
-    const authResponse = await loginUser(email, password);
-    res.status(200).json({
-      success: true,
-      message: "Login successful",
-      data: authResponse,
-    });
-  } catch (error: any) {
-    throw new ExpressError(error.message, 401);
-  }
+  const authResponse = await loginUser(email, password);
+  res.status(200).json({
+    success: true,
+    message: "Login successful",
+    data: authResponse,
+  });
 };
 
 export const getMeController = async (
@@ -82,22 +84,19 @@ export const refreshTokenController = async (
   req: Request,
   res: Response
 ): Promise<void> => {
-  const { refreshToken } = req.body;
+  const rawToken = req.body?.refreshToken;
+  const refreshToken = typeof rawToken === "string" ? rawToken.trim() : "";
 
   if (!refreshToken) {
     throw new ExpressError("Refresh token is required", 400);
   }
 
-  try {
-    const { accessToken } = await refreshUserToken(refreshToken);
-    res.status(200).json({
-      success: true,
-      message: "Token refreshed successfully",
-      data: { accessToken },
-    });
-  } catch (error: any) {
-    throw new ExpressError(error.message, 401);
-  }
+  const { accessToken } = await refreshUserToken(refreshToken);
+  res.status(200).json({
+    success: true,
+    message: "Token refreshed successfully",
+    data: { accessToken },
+  });
 };
 
 export const checkEmailAvailabilityController = async (

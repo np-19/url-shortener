@@ -1,5 +1,6 @@
 import { createUserDB, findUserByEmailDB, findUserByIdDB } from "../dao/user_dao.js";
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
+import { ExpressError } from "../utils/expressError.js";
 import type { AuthResponse } from "../types/auth_types.js";
 import type { IUser } from "../types/mongo_types.js";
 
@@ -24,7 +25,7 @@ export const loginUser = async (
 ): Promise<AuthResponse> => {
   const user = await findUserByEmailDB(email);
   if (!user || !(await user.comparePassword(password))) {
-    throw new Error("Invalid email or password");
+    throw new ExpressError("Invalid email or password", 401);
   }
   return buildAuthResponse(user);
 };
@@ -33,13 +34,19 @@ export const refreshUserToken = async (
   refreshToken: string
 ): Promise<{ accessToken: string }> => {
   if (!refreshToken) {
-    throw new Error("Refresh token required");
+    throw new ExpressError("Refresh token required", 400);
   }
 
-  const decoded = verifyRefreshToken(refreshToken);
+  let decoded: { userId: string };
+  try {
+    decoded = verifyRefreshToken(refreshToken);
+  } catch {
+    throw new ExpressError("Invalid or expired refresh token", 401);
+  }
+
   const user = await findUserByIdDB(decoded.userId);
   if (!user) {
-    throw new Error("User not found");
+    throw new ExpressError("User not found", 401);
   }
 
   return { accessToken: generateAccessToken(String(user._id), user.email) };

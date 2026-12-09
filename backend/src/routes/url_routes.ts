@@ -11,7 +11,7 @@ import {
   updateUrlController,
 } from "../controllers/url_controller.js";
 import { wrapAsync } from "../utils/wrapAsync.js";
-import { authenticate, optionalAuth } from "../middlewares/auth.js";
+import { authenticate } from "../middlewares/auth.js";
 
 const router = Router();
 
@@ -26,13 +26,17 @@ router.route("/my-urls").get(authenticate, wrapAsync(getMyUrlsController));
 
 router.route("/analytics").get(authenticate, wrapAsync(getAnalyticsController));
 
+// Operational / Cron endpoints: strictly authorized via CRON_SECRET inside controllers.
+// Support both GET (Vercel Cron) and POST (manual ops triggers).
 router
   .route("/analytics/flush")
-  .post(optionalAuth, wrapAsync(flushAnalyticsStreamController));
+  .get(wrapAsync(flushAnalyticsStreamController))
+  .post(wrapAsync(flushAnalyticsStreamController));
 
 router
   .route("/cuckoo/rebuild")
-  .post(optionalAuth, wrapAsync(rebuildCuckooFilterController));
+  .get(wrapAsync(rebuildCuckooFilterController))
+  .post(wrapAsync(rebuildCuckooFilterController));
 
 router
   .route("/analytics/:shortId")

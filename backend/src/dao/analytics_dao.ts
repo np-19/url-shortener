@@ -335,10 +335,35 @@ const buildLegacyBucketOp = (
   },
 });
 
+const buildLegacyUserRollupOp = (
+  userObjectId: Types.ObjectId,
+  bucketStart: Date,
+  count: number
+) => ({
+  updateOne: {
+    filter: { granularity: 'day', userId: userObjectId, bucketStart },
+    update: {
+      $setOnInsert: {
+        totalClicks: count,
+        humanClicks: count,
+        botClicks: 0,
+        uniqueClicks: count,
+        countries: { Unknown: count },
+        referrers: { Direct: count },
+        devices: { desktop: count },
+        browsers: { Other: count },
+        os: { Other: count },
+      },
+    },
+    upsert: true,
+  },
+});
+
 /**
  * Idempotently backfills pre-existing legacy `UrlModel.clicksByDate` (or creation-day `clicks`)
- * into `url_analytics_buckets` using `$setOnInsert`, ensuring existing links show historical data
- * on the redesigned dashboard without ever overwriting or double-counting new stream buckets.
+ * into both `url_analytics_buckets` and `user_analytics_buckets` using `$setOnInsert`, ensuring
+ * existing links show historical data on the dashboard without ever overwriting or double-counting
+ * new stream buckets.
  */
 export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<void> => {
   if (backfilledUsers.has(userId)) {
@@ -350,9 +375,12 @@ export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<vo
     return;
   }
 
-  // O(1) indexed check: if this user already has any analytics bucket, skip scanning all legacy URLs
-  const hasAnyBucket = await UrlAnalyticsBucketModel.exists({ userId: userObjectId });
-  if (hasAnyBucket) {
+  // O(1) indexed checks using `{ granularity: 1, userId: 1, bucketStart: 1 }` on both collections
+  const [hasUrlBucket, hasUserRollup] = await Promise.all([
+    UrlAnalyticsBucketModel.exists({ granularity: 'day', userId: userObjectId }),
+    UserAnalyticsBucketModel.exists({ granularity: 'day', userId: userObjectId }),
+  ]);
+  if (hasUrlBucket && hasUserRollup) {
     backfilledUsers.add(userId);
     return;
   }
@@ -372,7 +400,8 @@ export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<vo
       }>
     >();
 
-  const ops: any[] = [];
+  const urlOps: any[] = [];
+  const dailyUserTotals = new Map<number, number>();
 
   for (const url of legacyUrls) {
     const rawMap =
@@ -387,16 +416,43 @@ export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<vo
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr) || count <= 0) continue;
         const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
         if (Number.isNaN(bucketStart.getTime())) continue;
-        ops.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, count));
+        if (!hasUrlBucket) {
+          urlOps.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, count));
+        }
+        dailyUserTotals.set(
+          bucketStart.getTime(),
+          (dailyUserTotals.get(bucketStart.getTime()) ?? 0) + count
+        );
       }
     } else if (url.clicks > 0 && url.createdAt) {
       const dayStr = new Date(url.createdAt).toISOString().slice(0, 10);
-      ops.push(buildLegacyBucketOp(url.shortId, userObjectId, new Date(`${dayStr}T00:00:00.000Z`), url.clicks));
+      const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
+      if (!hasUrlBucket) {
+        urlOps.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, url.clicks));
+      }
+      dailyUserTotals.set(
+        bucketStart.getTime(),
+        (dailyUserTotals.get(bucketStart.getTime()) ?? 0) + url.clicks
+      );
     }
   }
 
-  if (ops.length > 0) {
-    await UrlAnalyticsBucketModel.bulkWrite(ops, { ordered: false });
+  const userRollupOps: any[] = [];
+  if (!hasUserRollup) {
+    for (const [ts, count] of dailyUserTotals.entries()) {
+      userRollupOps.push(buildLegacyUserRollupOp(userObjectId, new Date(ts), count));
+    }
+  }
+
+  const writeTasks: Promise<any>[] = [];
+  if (urlOps.length > 0) {
+    writeTasks.push(UrlAnalyticsBucketModel.bulkWrite(urlOps, { ordered: false }));
+  }
+  if (userRollupOps.length > 0) {
+    writeTasks.push(UserAnalyticsBucketModel.bulkWrite(userRollupOps, { ordered: false }));
+  }
+  if (writeTasks.length > 0) {
+    await Promise.all(writeTasks);
   }
 
   backfilledUsers.add(userId);

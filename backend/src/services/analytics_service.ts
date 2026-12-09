@@ -25,7 +25,6 @@ import type {
 } from '../types/analytics_types.js';
 import { ExpressError } from '../utils/expressError.js';
 import {
-  getStreamPipelineMetrics,
   truncateToDayUTC,
   truncateToHourUTC,
 } from './analytics_stream_service.js';
@@ -270,7 +269,7 @@ export const getOverviewAnalytics = async (
 
   const windowCfg = computeRangeWindow(range);
 
-  const [urlOverview, topUrls, userRollupBuckets, pipeline] = await Promise.all([
+  const [urlOverview, topUrls, userRollupBuckets] = await Promise.all([
     getAnalyticsStatsDB(userId),
     getTopUrlsByUserIdDB(userId, Math.max(trendingTopN, 10)),
     getUserRollupBucketsDB(
@@ -279,7 +278,6 @@ export const getOverviewAnalytics = async (
       windowCfg.startDate,
       windowCfg.endDate
     ),
-    getStreamPipelineMetrics(),
   ]);
 
   let aggregated: ReturnType<typeof aggregateBuckets>;
@@ -347,7 +345,6 @@ export const getOverviewAnalytics = async (
     trending,
     clicksTimeline: aggregated.timeline,
     breakdowns: aggregated.breakdowns,
-    pipeline,
     lastUpdated: Date.now(),
   };
 };
@@ -370,15 +367,12 @@ export const getLinkAnalytics = async (
 
   const windowCfg = computeRangeWindow(range);
 
-  const [buckets, pipeline] = await Promise.all([
-    getAnalyticsBucketsForShortIdDB(
-      shortId,
-      windowCfg.granularity,
-      windowCfg.startDate,
-      windowCfg.endDate
-    ),
-    getStreamPipelineMetrics(),
-  ]);
+  const buckets = await getAnalyticsBucketsForShortIdDB(
+    shortId,
+    windowCfg.granularity,
+    windowCfg.startDate,
+    windowCfg.endDate
+  );
 
   const aggregated = aggregateBuckets(buckets, windowCfg);
 
@@ -417,7 +411,6 @@ export const getLinkAnalytics = async (
     peakBucket,
     clicksTimeline: aggregated.timeline,
     breakdowns: aggregated.breakdowns,
-    pipeline,
     lastUpdated: Date.now(),
   };
 };

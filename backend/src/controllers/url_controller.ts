@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 import { createUrlService } from "../services/url_service.js";
 import { ExpressError } from "../utils/expressError.js";
@@ -86,8 +87,11 @@ export const createUrlController = async (
 
   const expiresAtDate =
     expiresAt === 0 ? new Date(neverExpiresAt) : new Date(Date.now() + expiresAt * 1000);
-  if (expiresAt > 0 && expiresAtDate.getTime() <= Date.now()) {
-    throw new ExpressError("Expiration time must be in the future", 400);
+  if (
+    !Number.isFinite(expiresAtDate.getTime()) ||
+    (expiresAt > 0 && expiresAtDate.getTime() <= Date.now())
+  ) {
+    throw new ExpressError("Expiration time must be a valid future date", 400);
   }
 
   const userId = req.user?.userId;
@@ -101,10 +105,11 @@ export const createUrlController = async (
 
   // Store in cache with bounded safety TTL + owner userId so cache hits attribute analytics without DB reads
   await setCachedUrl(shortId, urlToSave.originalUrl, urlToSave.expiresAt, userId);
-  void invalidateCachedUserStats(userId);
+  runInBackground(() => invalidateCachedUserStats(userId), "stats-cache-invalidate");
 
-  // Register slug in shared Redis Cuckoo filter (idempotent CF.ADDNX)
-  runInBackground(() => addToCuckoo(shortId), "cuckoo-add");
+  // Register slug in shared Redis Cuckoo filter (idempotent CF.ADDNX);
+  // awaited on write path so immediate cache-miss redirects never see a false negative.
+  await addToCuckoo(shortId);
 
   res.status(201).send({ shortId });
 };
@@ -139,8 +144,11 @@ export const updateUrlController = async (
   if (expiresAt !== undefined) {
     const expiresAtDate =
       expiresAt === 0 ? new Date(neverExpiresAt) : new Date(Date.now() + expiresAt * 1000);
-    if (expiresAt > 0 && expiresAtDate.getTime() <= Date.now()) {
-      throw new ExpressError("Expiration time must be in the future", 400);
+    if (
+      !Number.isFinite(expiresAtDate.getTime()) ||
+      (expiresAt > 0 && expiresAtDate.getTime() <= Date.now())
+    ) {
+      throw new ExpressError("Expiration time must be a valid future date", 400);
     }
     updates.expiresAt = expiresAtDate;
   }
@@ -153,7 +161,7 @@ export const updateUrlController = async (
   // Invalidate Redis cache AFTER MongoDB write succeeds so next redirect reads fresh data
   await deleteCachedUrl(shortId);
   if (updates.expiresAt !== undefined) {
-    void invalidateCachedUserStats(userId);
+    runInBackground(() => invalidateCachedUserStats(userId), "stats-cache-invalidate");
   }
 
   res.status(200).json({ url: updated });
@@ -182,7 +190,7 @@ export const deleteUrlController = async (
   // Safe to call CF.DEL here because softDeleteUrlByShortIdDB guarantees at-most-once deletion.
   await deleteCachedUrl(shortId);
   await setCachedNotFound(shortId);
-  void invalidateCachedUserStats(userId);
+  runInBackground(() => invalidateCachedUserStats(userId), "stats-cache-invalidate");
   runInBackground(() => removeFromCuckoo(shortId), "cuckoo-del");
 
   res.status(200).json({ deleted: true, shortId });
@@ -318,16 +326,26 @@ export const getLinkAnalyticsController = async (
   res.status(200).json(analytics);
 };
 
+export const hasValidCronSecretHeader = (authHeader: string, expectedSecret: string = cronSecret): boolean => {
+  if (!expectedSecret) {
+    return false;
+  }
+  const expectedHeader = `Bearer ${expectedSecret}`;
+  const providedBuf = Buffer.from(authHeader, "utf8");
+  const expectedBuf = Buffer.from(expectedHeader, "utf8");
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(providedBuf, expectedBuf);
+};
+
 export const flushAnalyticsStreamController = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   const authHeader = req.get("authorization") || "";
-  const hasValidCronSecret =
-    Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`;
-
-  if (!req.user?.userId && !hasValidCronSecret) {
-    throw new ExpressError("Unauthorized", 401);
+  if (!hasValidCronSecretHeader(authHeader)) {
+    throw new ExpressError("Forbidden", 403);
   }
 
   const result = await flushAnalyticsStreamNow({
@@ -347,11 +365,8 @@ export const rebuildCuckooFilterController = async (
   res: Response
 ): Promise<void> => {
   const authHeader = req.get("authorization") || "";
-  const hasValidCronSecret =
-    Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`;
-
-  if (!req.user?.userId && !hasValidCronSecret) {
-    throw new ExpressError("Unauthorized", 401);
+  if (!hasValidCronSecretHeader(authHeader)) {
+    throw new ExpressError("Forbidden", 403);
   }
 
   const result = await rebuildCuckooFilter();

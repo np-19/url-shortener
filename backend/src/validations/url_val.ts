@@ -29,7 +29,8 @@ const customAliasSchema = z
 const expiresAtSecondsSchema = z.coerce
   .number()
   .int("Expiration time must be a whole number in seconds")
-  .min(VALIDATION_RULES.expiresAtSeconds.min, "Expiration time must be a non-negative number");
+  .min(VALIDATION_RULES.expiresAtSeconds.min, "Expiration time must be a non-negative number")
+  .max(VALIDATION_RULES.expiresAtSeconds.max, "Expiration time cannot exceed 10 years");
 
 export const createUrlSchema = z
   .object({

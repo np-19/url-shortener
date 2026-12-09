@@ -367,7 +367,10 @@ export const enqueueClickEvent = async (event: ClickStreamEvent): Promise<void> 
         Date.now() - lastOpportunisticFlushAt >= VERCEL_OPPORTUNISTIC_FLUSH_MS
       ) {
         lastOpportunisticFlushAt = Date.now();
-        await flushAnalyticsStreamNow({ maxBatches: 2, includeReclaim: false });
+        await flushAnalyticsStreamNow({
+          maxBatches: 2,
+          includeReclaim: Date.now() - lastReclaimCheckAt >= RECLAIM_INTERVAL_MS,
+        });
       }
       return;
     } catch (err: any) {

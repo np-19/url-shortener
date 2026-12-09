@@ -7,7 +7,7 @@
     "express": "^5.1.0",
     "geoip-country": "^5.0.202612050442",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.19.3",
+    "mongoose": "^9.13.3",
     "redis": "^6.2.1",
     "zod": "^4.4.3"
   },
@@ -27,10 +27,14 @@
   "description": "",
   "main": "src/server.ts",
   "type": "module",
+  "overrides": {
+    "ip-address": "^10.7.7"
+  },
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "dev": "nodemon --watch src --ext ts,js --exec tsx src/server.ts"
+    "dev": "nodemon --watch src --ext ts,js --exec tsx src/server.ts",
+    "test": "tsx --test \"src/**/*.test.ts\""
   },
   "keywords": [],
   "author": "",

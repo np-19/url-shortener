@@ -5,19 +5,26 @@ import {
   snowflakeSequenceBits,
 } from "../config/constants.js";
 
+if (!Number.isInteger(snowflakeCustomEpoch) || snowflakeCustomEpoch < 0) {
+  throw new Error("Invalid SNOWFLAKE_CUSTOM_EPOCH: expected non-negative integer");
+}
+if (!Number.isInteger(snowflakeMachineIdBits) || snowflakeMachineIdBits < 0 || snowflakeMachineIdBits > 22) {
+  throw new Error("Invalid SNOWFLAKE_MACHINE_ID_BITS: expected integer in 0..22");
+}
+if (!Number.isInteger(snowflakeSequenceBits) || snowflakeSequenceBits < 0 || snowflakeSequenceBits > 22) {
+  throw new Error("Invalid SNOWFLAKE_SEQUENCE_BITS: expected integer in 0..22");
+}
+if (snowflakeMachineIdBits + snowflakeSequenceBits > 22) {
+  throw new Error("Invalid Snowflake bit layout: SNOWFLAKE_MACHINE_ID_BITS + SNOWFLAKE_SEQUENCE_BITS must be <= 22");
+}
+
 const CUSTOM_EPOCH = BigInt(snowflakeCustomEpoch);
 const MACHINE_ID_BITS = BigInt(snowflakeMachineIdBits);
 const SEQUENCE_BITS = BigInt(snowflakeSequenceBits);
 const MAX_MACHINE_ID = (1n << MACHINE_ID_BITS) - 1n;
 const MAX_SEQUENCE = (1n << SEQUENCE_BITS) - 1n;
 const TIMESTAMP_SHIFT = MACHINE_ID_BITS + SEQUENCE_BITS;
-
-if (snowflakeCustomEpoch < 0) {
-  throw new Error("Invalid SNOWFLAKE_CUSTOM_EPOCH: expected non-negative integer");
-}
-if (snowflakeSequenceBits < 0 || snowflakeSequenceBits > Number(MAX_SEQUENCE)) {
-  throw new Error(`Invalid SNOWFLAKE_SEQUENCE_BITS: expected 0..${MAX_SEQUENCE.toString()}`);
-}
+const MAX_CLOCK_DRIFT_MS = 5n;
 
 class Snowflake {
   private machineId: bigint;
@@ -39,7 +46,14 @@ class Snowflake {
   nextId(): bigint {
     let timestamp = this.currentTimestamp();
     if (timestamp < this.lastTimestamp) {
-      throw new Error("Clock moved backwards");
+      const drift = this.lastTimestamp - timestamp;
+      if (drift <= MAX_CLOCK_DRIFT_MS) {
+        while (timestamp < this.lastTimestamp) {
+          timestamp = this.currentTimestamp();
+        }
+      } else {
+        throw new Error(`Clock moved backwards by ${drift.toString()}ms`);
+      }
     }
 
     if (timestamp === this.lastTimestamp) {

@@ -6,7 +6,7 @@ import { connectRedis, disconnectRedis } from "./config/redis.js";
 import urlRoutes from "./routes/url_routes.js";
 import authRoutes from "./routes/auth_routes.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
-import { rateLimiterMiddleware } from "./middlewares/rateLimiter.js";
+import { authRateLimiterMiddleware, rateLimiterMiddleware } from "./middlewares/rateLimiter.js";
 import { wrapAsync } from "./utils/wrapAsync.js";
 import { redirectUrlController } from "./controllers/url_controller.js";
 import { performanceLogger } from "./middlewares/performace.logger.js";
@@ -23,10 +23,21 @@ import { runInBackground } from "./utils/background.js";
 
 const app = express();
 
-// Trust first proxy hop (Vercel / Nginx / Docker) so req.ip and geo headers resolve accurately
+// Hide framework fingerprint and trust first proxy hop (Vercel / Nginx / Docker)
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
 // ==================== Middlewares ====================
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -42,7 +53,7 @@ app.use(
       if (isLocalFrontend && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
         return callback(null, true);
       }
-      return callback(new Error("Not allowed by CORS"));
+      return callback(null, false);
     },
     exposedHeaders: [
       "X-RateLimit-Limit",
@@ -89,7 +100,7 @@ app.use(performanceLogger);
 
 // ==================== Routes ====================
 
-app.use("/api/auth", authRoutes);
+app.use("/api/auth", wrapAsync(authRateLimiterMiddleware), authRoutes);
 app.use("/api", urlRoutes);
 
 app.get("/", (_req, res) => {

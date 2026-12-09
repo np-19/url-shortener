@@ -14,5 +14,6 @@ export const VALIDATION_RULES = {
   },
   expiresAtSeconds: {
     min: 0,
+    max: 10 * 365 * 24 * 60 * 60, // 10 years
   },
 } as const;

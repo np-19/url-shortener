@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { VALIDATION_RULES } from "./constants.js";
 
-const emailSchema = z.email("Invalid email address");
+const emailSchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.email("Invalid email address"));
 
 const passwordSchema = z
     .string()

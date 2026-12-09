@@ -92,7 +92,6 @@ export interface OverviewAnalyticsResponse {
   trending: TrendingLinkItem[];
   clicksTimeline: AnalyticsTimelinePoint[];
   breakdowns: AnalyticsBreakdowns;
-  pipeline: StreamPipelineMetrics;
   lastUpdated: number;
 }
 
@@ -115,6 +114,5 @@ export interface LinkAnalyticsResponse {
   peakBucket: { label: string; clicks: number } | null;
   clicksTimeline: AnalyticsTimelinePoint[];
   breakdowns: AnalyticsBreakdowns;
-  pipeline: StreamPipelineMetrics;
   lastUpdated: number;
 }

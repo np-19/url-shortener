@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { createRequire } from 'module';
+import { isIP } from 'net';
 import path from 'path';
 import type { Request } from 'express';
 import { geolocation } from '@vercel/functions';
@@ -119,9 +120,11 @@ const normalizeCountryCode = (raw?: string | null): string | null => {
 };
 
 const extractClientIp = (req: Request): string => {
-  const forwarded = req.get('x-forwarded-for');
-  const rawIp = forwarded?.split(',')[0]?.trim() || req.ip || req.socket?.remoteAddress || '0.0.0.0';
-  return rawIp.replace(/^::ffff:/i, '');
+  // Rely on Express's `trust proxy` setting (req.ip) rather than raw x-forwarded-for[0],
+  // which is trivially spoofable by clients.
+  const rawIp = (req.ip || req.socket?.remoteAddress || '0.0.0.0').trim();
+  const normalized = rawIp.replace(/^::ffff:/i, '');
+  return normalized.length <= 45 && isIP(normalized) !== 0 ? normalized : '0.0.0.0';
 };
 
 const isPrivateOrLoopbackIp = (ip: string): boolean => {
@@ -140,10 +143,7 @@ const isPrivateOrLoopbackIp = (ip: string): boolean => {
 
 const extractCountryCode = (req: Request, clientIp: string): string => {
   const candidates = [
-    req.get('x-vercel-ip-country'),
-    req.get('cf-ipcountry'),
-    req.get('cloudfront-viewer-country'),
-    req.get('x-country-code'),
+    process.env.VERCEL === '1' ? req.get('x-vercel-ip-country') : undefined,
     process.env.NODE_ENV !== 'production' ? req.get('x-debug-country') : undefined,
   ];
 
@@ -152,15 +152,17 @@ const extractCountryCode = (req: Request, clientIp: string): string => {
     if (code) return code;
   }
 
-  try {
-    const geo = geolocation(req as any);
-    const code = normalizeCountryCode(geo?.country);
-    if (code) return code;
-  } catch {
-    // Ignore when not running under Vercel Edge/Functions headers
+  if (process.env.VERCEL === '1') {
+    try {
+      const geo = geolocation(req as any);
+      const code = normalizeCountryCode(geo?.country);
+      if (code) return code;
+    } catch {
+      // Ignore when not running under Vercel Edge/Functions headers
+    }
   }
 
-  if (!isPrivateOrLoopbackIp(clientIp)) {
+  if (clientIp.length <= 45 && isIP(clientIp) !== 0 && !isPrivateOrLoopbackIp(clientIp)) {
     try {
       const match = getGeoIp()?.lookup(clientIp);
       const code = normalizeCountryCode(match?.country);

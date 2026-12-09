@@ -3,7 +3,7 @@ import { useDebouncedCallback } from './useDebouncedCallback';
 
 interface AvailabilityOptions {
   validate?: (value: string) => string | null;
-  checkRemote: (value: string) => Promise<{ available: boolean }>;
+  checkRemote: (value: string) => Promise<{ available: boolean; message?: string }>;
   takenMessage: string;
   errorMessage: string;
   delayMs?: number;
@@ -48,7 +48,7 @@ export function useAvailabilityCheck({
         if (requestId !== requestCounter.current) return result.available;
 
         if (!result.available) {
-          setError(takenMessage);
+          setError(result.message || takenMessage);
           setAvailable(false);
           return false;
         }

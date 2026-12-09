@@ -37,6 +37,7 @@ apiClient.interceptors.response.use(
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         }).then((token) => {
+          originalRequest._retry = true;
           originalRequest.headers.Authorization = `Bearer ${token}`;
           return apiClient(originalRequest);
         });
@@ -48,11 +49,17 @@ apiClient.interceptors.response.use(
       const refreshToken = localStorage.getItem('refreshToken');
       if (!refreshToken) {
         isRefreshing = false;
+        localStorage.removeItem('accessToken');
+        window.dispatchEvent(new CustomEvent('auth:unauthorized'));
         return Promise.reject(error);
       }
 
       try {
-        const response = await axios.post(`${constants.apiUrl}/auth/refresh`, { refreshToken });
+        const response = await axios.post(
+          `${constants.apiUrl}/auth/refresh`,
+          { refreshToken },
+          { timeout: 10000 }
+        );
         const newAccessToken = response.data.data.accessToken;
         localStorage.setItem('accessToken', newAccessToken);
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;

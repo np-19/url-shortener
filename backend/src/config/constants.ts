@@ -1,11 +1,19 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+const requireEnv = (name: string): string => {
+	const value = process.env[name]?.trim();
+	if (!value) {
+		throw new Error(`Missing required environment variable: ${name}`);
+	}
+	return value;
+};
+
 const port: number = Number(process.env.PORT || 3000);
-const mongoUri: string = String(process.env.MONGO_URI);
-const frontendUrl: string = String(process.env.FRONTEND_URL);
-const jwtSecret: string = String(process.env.JWT_SECRET || 'your-secret-key-change-in-production');
-const jwtRefreshSecret: string = String(process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key-change-in-production');
+const mongoUri: string = requireEnv('MONGO_URI');
+const frontendUrl: string = requireEnv('FRONTEND_URL');
+const jwtSecret: string = requireEnv('JWT_SECRET');
+const jwtRefreshSecret: string = requireEnv('JWT_REFRESH_SECRET');
 const jwtAccessExpiresIn: string = String(process.env.JWT_ACCESS_EXPIRES_IN || '1h');
 const jwtRefreshExpiresIn: string = String(process.env.JWT_REFRESH_EXPIRES_IN || '7d');
 const snowflakeCustomEpoch: number = Number(process.env.SNOWFLAKE_CUSTOM_EPOCH || 1735689600000);
