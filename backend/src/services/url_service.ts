@@ -19,9 +19,24 @@ export const createUrlService = async (Url: CreateUrlRecord, customAlias?: strin
             throw error;
         }
     } else {
-        // Default: Generate sequential Base62 ID
-        shortId = generateShortId();
-        const savedUrl = await saveUrlDB(Url, shortId);
-        return savedUrl.shortId;
+        // Default: Generate sequential Base62 Snowflake ID with jittered retry on E11000
+        // (protects stateless serverless containers sharing static SNOWFLAKE_MACHINE_ID)
+        const MAX_SNOWFLAKE_RETRIES = 3;
+        for (let attempt = 0; attempt < MAX_SNOWFLAKE_RETRIES; attempt++) {
+            shortId = generateShortId();
+            try {
+                const savedUrl = await saveUrlDB(Url, shortId);
+                return savedUrl.shortId;
+            } catch (error: any) {
+                if (error?.code === 11000 && attempt < MAX_SNOWFLAKE_RETRIES - 1) {
+                    await new Promise((resolve) =>
+                        setTimeout(resolve, 1 + Math.floor(Math.random() * 4))
+                    );
+                    continue;
+                }
+                throw error;
+            }
+        }
+        throw new ExpressError("Failed to generate a unique short ID", 500);
     }
 };

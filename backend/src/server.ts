@@ -19,6 +19,7 @@ import {
   startCuckooRebuildScheduler,
   stopCuckooRebuildScheduler,
 } from "./services/cuckoo_service.js";
+import { runInBackground } from "./utils/background.js";
 
 const app = express();
 
@@ -58,11 +59,12 @@ let initializationPromise: Promise<void> | null = null;
 const initializeDependencies = (): Promise<void> => {
   if (!initializationPromise) {
     initializationPromise = (async () => {
-      await connectDB();
-      console.log("MongoDB connected");
-      await connectRedis();
-      console.log("Redis connected");
-      void initCuckooFilter().then(() => startCuckooRebuildScheduler());
+      await Promise.all([connectDB(), connectRedis()]);
+      console.log("MongoDB and Redis initialized");
+      runInBackground(
+        () => initCuckooFilter().then(() => startCuckooRebuildScheduler()),
+        "cuckoo-init"
+      );
       startAnalyticsStreamWorker();
     })().catch((error) => {
       initializationPromise = null;
