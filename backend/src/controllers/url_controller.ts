@@ -188,6 +188,12 @@ export const deleteUrlController = async (
   res.status(200).json({ deleted: true, shortId });
 };
 
+const buildNotFoundRedirectUrl = (shortId: string, reason: "missing" | "expired"): string => {
+  const base = frontendUrl.replace(/\/$/, "");
+  const params = new URLSearchParams({ slug: shortId, reason });
+  return `${base}/not-found?${params.toString()}`;
+};
+
 export const redirectUrlController = async (
   req: Request,
   res: Response
@@ -199,7 +205,7 @@ export const redirectUrlController = async (
 
   const cacheResult = await getCachedUrl(shortId);
   if (cacheResult.status === "not_found") {
-    res.redirect(302, `${frontendUrl}/not-found`);
+    res.redirect(302, buildNotFoundRedirectUrl(shortId, "missing"));
     return;
   }
 
@@ -214,16 +220,22 @@ export const redirectUrlController = async (
     const mightExist = await mightExistInCuckoo(shortId);
     if (!mightExist) {
       runInBackground(() => setCachedNotFound(shortId), "cache-negative");
-      res.redirect(302, `${frontendUrl}/not-found`);
+      res.redirect(302, buildNotFoundRedirectUrl(shortId, "missing"));
       return;
     }
 
     const url = await findUrlByShortIdDB(shortId);
-    if (!url || url.deletedAt || new Date(url.expiresAt).getTime() <= Date.now()) {
-      // Never call CF.DEL here: concurrent reads on an expired doc or a false-positive miss
+    if (!url || url.deletedAt) {
+      // Never call CF.DEL here: concurrent reads on a false-positive miss
       // could trigger duplicate CF.DEL and corrupt a colliding live fingerprint.
       runInBackground(() => setCachedNotFound(shortId), "cache-negative");
-      res.redirect(302, `${frontendUrl}/not-found`);
+      res.redirect(302, buildNotFoundRedirectUrl(shortId, "missing"));
+      return;
+    }
+
+    if (new Date(url.expiresAt).getTime() <= Date.now()) {
+      runInBackground(() => setCachedNotFound(shortId), "cache-negative");
+      res.redirect(302, buildNotFoundRedirectUrl(shortId, "expired"));
       return;
     }
 

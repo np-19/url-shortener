@@ -82,7 +82,7 @@ export function TopLinksTable({
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <StatusIndicator status={getLinkStatus(item.expiresAt)} pill />
+                      <StatusIndicator status={getLinkStatus(item.expiresAt)} />
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex flex-col items-end gap-1">
@@ -157,7 +157,7 @@ export function TopLinksTable({
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-[#767268]">{host}</div>
                 </div>
-                <StatusIndicator status={getLinkStatus(item.expiresAt)} pill />
+                <StatusIndicator status={getLinkStatus(item.expiresAt)} />
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">

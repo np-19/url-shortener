@@ -12,9 +12,6 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           <Link to="/" aria-label="Snipr Home">
             <BrandMark size="md" inverted showWordmark />
           </Link>
-          <span className="rounded-[4px] border border-[#2A2C28] bg-[#1F211E] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#A8A399]">
-            Pressroom v2
-          </span>
         </div>
 
         <div className="my-auto max-w-md space-y-6 py-10">

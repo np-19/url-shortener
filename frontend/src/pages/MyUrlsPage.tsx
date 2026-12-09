@@ -169,7 +169,7 @@ export default function MyUrlsPage() {
       columnHelper.display({
         id: 'status',
         header: 'Status',
-        cell: (info) => <StatusIndicator status={getLinkStatus(info.row.original.expiresAt)} pill />,
+        cell: (info) => <StatusIndicator status={getLinkStatus(info.row.original.expiresAt)} />,
       }),
       columnHelper.accessor('clicks', {
         header: 'Clicks',
@@ -624,7 +624,7 @@ export default function MyUrlsPage() {
                           </div>
                         </div>
                       </div>
-                      <StatusIndicator status={getLinkStatus(item.expiresAt)} pill />
+                      <StatusIndicator status={getLinkStatus(item.expiresAt)} />
                     </div>
 
                     <div className="flex items-center justify-between gap-2 text-xs">

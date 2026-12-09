@@ -19,6 +19,8 @@ import { QrCodeDialog, type QrTarget } from '../components/ui/QrCodeDialog';
 import { SiteFavicon } from '../components/ui/SiteFavicon';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ShortenLinkForm } from '../components/url/ShortenLinkForm';
+import { GuestHero } from '../components/home/GuestHero';
+import { GuestShowcase } from '../components/home/GuestShowcase';
 
 const FEATURES = [
   {
@@ -66,30 +68,32 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6">
-      {/* Editorial Header */}
-      <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-        <div>
-          <div className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#0F6D51]">
-            {hostLabel} · Link Shortener
+      {/* Header: Guest Hero vs Signed-In Compact Workbench Header */}
+      {isAuthenticated ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+          <div>
+            <div className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#0F6D51]">
+              {hostLabel} · Link Shortener
+            </div>
+            <h1 className="font-editorial mt-1 text-[32px] font-medium leading-[1.1] tracking-[-0.02em] text-[#151614] md:text-[38px]">
+              Shorten &amp; measure every link.
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm text-[#767268]">
+              Paste a destination URL, add an optional alias or expiration date, and track clicks in
+              real time.
+            </p>
           </div>
-          <h1 className="font-editorial mt-1 text-[32px] font-medium leading-[1.1] tracking-[-0.02em] text-[#151614] md:text-[38px]">
-            Shorten &amp; measure every link.
-          </h1>
-          <p className="mt-1.5 max-w-xl text-sm text-[#767268]">
-            Paste a destination URL, add an optional alias or expiration date, and track clicks in
-            real time.
-          </p>
-        </div>
 
-        {isAuthenticated && (
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => navigate('/my-urls')}>
               Links ledger
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <GuestHero hostLabel={hostLabel} />
+      )}
 
       {/* Asymmetric 12-column Workbench */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
@@ -241,6 +245,8 @@ export default function HomePage() {
           )}
         </aside>
       </div>
+
+      {!isAuthenticated && <GuestShowcase hostLabel={hostLabel} />}
 
       <QrCodeDialog
         target={qrTarget}

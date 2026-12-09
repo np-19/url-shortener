@@ -120,7 +120,7 @@ export default function LinkAnalyticsPage() {
                 <h1 className="font-mono text-xl font-semibold tracking-[-0.015em] text-[#FDFCF9]">
                   /{analytics.link.shortId}
                 </h1>
-                <StatusIndicator status={getLinkStatus(analytics.link.expiresAt)} pill />
+                <StatusIndicator status={getLinkStatus(analytics.link.expiresAt)} />
               </div>
 
               <p className="truncate text-xs text-[#A8A399]">{analytics.link.originalUrl}</p>
