@@ -66,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && isAuthenticated) {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
         return;
@@ -120,58 +120,64 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
           <div className="flex items-center gap-6 min-w-0">
             <div className="flex items-center gap-2.5">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="md:hidden"
-                aria-label="Open navigation"
-                onClick={() => setMobileNavOpen(true)}
-              >
-                <Menu className="h-4 w-4" />
-              </Button>
+              {isAuthenticated && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="md:hidden"
+                  aria-label="Open navigation"
+                  onClick={() => setMobileNavOpen(true)}
+                >
+                  <Menu className="h-4 w-4" />
+                </Button>
+              )}
 
               <Link to="/" aria-label="Snipr Home" className="flex items-center">
                 <BrandMark size="md" showWordmark />
               </Link>
             </div>
 
-            <nav aria-label="Primary" className="hidden md:flex items-center gap-1 h-14">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = isActiveRoute(item.to);
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={cn(
-                      'relative inline-flex h-14 items-center gap-1.5 px-3 text-[13px] font-medium transition-colors',
-                      active ? 'text-[#151614]' : 'text-[#767268] hover:text-[#151614]'
-                    )}
-                  >
-                    <Icon className={cn('h-3.5 w-3.5', active ? 'text-[#0F6D51]' : 'text-[#767268]')} />
-                    <span>{item.label}</span>
-                    {active && (
-                      <span className="absolute inset-x-2 bottom-0 h-[2px] bg-[#151614]" />
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+            {isAuthenticated && (
+              <nav aria-label="Primary" className="hidden md:flex items-center gap-1 h-14">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = isActiveRoute(item.to);
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className={cn(
+                        'relative inline-flex h-14 items-center gap-1.5 px-3 text-[13px] font-medium transition-colors',
+                        active ? 'text-[#151614]' : 'text-[#767268] hover:text-[#151614]'
+                      )}
+                    >
+                      <Icon className={cn('h-3.5 w-3.5', active ? 'text-[#0F6D51]' : 'text-[#767268]')} />
+                      <span>{item.label}</span>
+                      {active && (
+                        <span className="absolute inset-x-2 bottom-0 h-[2px] bg-[#151614]" />
+                      )}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCommandOpen(true)}
-              aria-label="Open command palette"
-              className="hidden sm:inline-flex h-8 items-center gap-2 rounded-[5px] border border-[#DDD8CE] bg-[#F3F0E9]/70 px-2.5 text-xs text-[#767268] transition-colors hover:border-[#C4BEB2] hover:text-[#151614] cursor-pointer"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span>Jump</span>
-              <kbd className="inline-flex items-center gap-0.5 rounded-[3px] border border-[#DDD8CE] bg-[#FDFCF9] px-1 py-0.5 font-mono text-[10px] text-[#767268]">
-                <Command className="h-2.5 w-2.5" />K
-              </kbd>
-            </button>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Open command palette"
+                className="hidden sm:inline-flex h-8 items-center gap-2 rounded-[5px] border border-[#DDD8CE] bg-[#F3F0E9]/70 px-2.5 text-xs text-[#767268] transition-colors hover:border-[#C4BEB2] hover:text-[#151614] cursor-pointer"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span>Jump</span>
+                <kbd className="inline-flex items-center gap-0.5 rounded-[3px] border border-[#DDD8CE] bg-[#FDFCF9] px-1 py-0.5 font-mono text-[10px] text-[#767268]">
+                  <Command className="h-2.5 w-2.5" />K
+                </kbd>
+              </button>
+            )}
 
             {isAuthenticated && user ? (
               <>

@@ -222,25 +222,6 @@ export default function HomePage() {
                   );
                 })}
               </div>
-
-              <div className="flex items-center gap-2 border-t border-[#EAE5DC] pt-3.5">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => navigate('/register')}
-                >
-                  Create account
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => navigate('/login')}
-                >
-                  Sign in
-                </Button>
-              </div>
             </section>
           )}
         </aside>
