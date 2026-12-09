@@ -90,6 +90,10 @@ app.use(performanceLogger);
 app.use("/api/auth", authRoutes);
 app.use("/api", urlRoutes);
 
+app.get("/", (_req, res) => {
+  res.redirect(302, frontendUrl);
+});
+
 app.get("/:shortId", wrapAsync(redirectUrlController));
 
 app.use((_req, res) => {
