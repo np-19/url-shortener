@@ -1,9 +1,29 @@
 import { createHash } from 'crypto';
+import { createRequire } from 'module';
+import path from 'path';
 import type { Request } from 'express';
 import { geolocation } from '@vercel/functions';
-import geoip from 'geoip-country';
 import { analyticsVisitorHashSalt, frontendUrl } from '../config/constants.js';
 import type { ClickStreamEvent, DeviceCategory } from '../types/analytics_types.js';
+
+type GeoIpModule = { lookup: (ip: string) => { country?: string } | null };
+let geoipModule: GeoIpModule | null | undefined;
+
+const getGeoIp = (): GeoIpModule | null => {
+  if (geoipModule !== undefined) return geoipModule;
+  // On Vercel, x-vercel-ip-country / geolocation() resolves country at the edge and .dat files aren't bundled
+  if (process.env.VERCEL === '1') {
+    geoipModule = null;
+    return null;
+  }
+  try {
+    const req = createRequire(path.join(process.cwd(), 'package.json'));
+    geoipModule = req('geoip-country') as GeoIpModule;
+  } catch {
+    geoipModule = null;
+  }
+  return geoipModule;
+};
 
 const BOT_UA_PATTERN =
   /bot|crawl|spider|slurp|slackbot|whatsapp|discordbot|telegrambot|twitterbot|facebookexternalhit|facebot|linkedinbot|pinterest|embedly|quora link preview|showyoubot|outbrain|vkshare|w3c_validator|skypeuripreview|applebot|googlebot|bingbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|headlesschrome|phantomjs|prerender|lighthouse|curl\/|wget\/|python-requests|python-httpx|go-http-client|java\/|okhttp|postmanruntime|insomnia/i;
@@ -142,7 +162,7 @@ const extractCountryCode = (req: Request, clientIp: string): string => {
 
   if (!isPrivateOrLoopbackIp(clientIp)) {
     try {
-      const match = geoip.lookup(clientIp);
+      const match = getGeoIp()?.lookup(clientIp);
       const code = normalizeCountryCode(match?.country);
       if (code) return code;
     } catch {
