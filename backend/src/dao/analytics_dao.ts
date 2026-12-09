@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { UrlModel } from '../models/url_model.js';
 import { UrlAnalyticsBucketModel } from '../models/analytics_bucket_model.js';
+import { UserAnalyticsBucketModel } from '../models/user_analytics_bucket_model.js';
 import type { BucketGranularity } from '../types/analytics_types.js';
 
 const HOURLY_BUCKET_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days retention for hourly buckets
@@ -123,12 +124,83 @@ export const flushCoalescedAnalyticsDB = async (
     });
   }
 
+  // Coalesce user-level rollup buckets so overview analytics reads <= 30 docs for 30d regardless of link count
+  const userRollupMap = new Map<
+    string,
+    {
+      userObjectId: Types.ObjectId;
+      granularity: BucketGranularity;
+      bucketStart: Date;
+      incFields: Record<string, number>;
+    }
+  >();
+
+  for (const bucket of bucketDeltas.values()) {
+    const userObjectId = toNormalizedObjectId(bucket.userId);
+    if (!userObjectId) continue;
+
+    const key = `${bucket.granularity}:${userObjectId.toHexString()}:${bucket.bucketStart.getTime()}`;
+    let entry = userRollupMap.get(key);
+    if (!entry) {
+      entry = {
+        userObjectId,
+        granularity: bucket.granularity,
+        bucketStart: bucket.bucketStart,
+        incFields: {
+          totalClicks: 0,
+          humanClicks: 0,
+          botClicks: 0,
+          uniqueClicks: 0,
+        },
+      };
+      userRollupMap.set(key, entry);
+    }
+
+    entry.incFields.totalClicks += bucket.totalClicks;
+    entry.incFields.humanClicks += bucket.humanClicks;
+    entry.incFields.botClicks += bucket.botClicks;
+    entry.incFields.uniqueClicks += bucket.uniqueClicks;
+
+    appendMapIncrements(entry.incFields, 'countries', bucket.countries);
+    appendMapIncrements(entry.incFields, 'referrers', bucket.referrers);
+    appendMapIncrements(entry.incFields, 'devices', bucket.devices);
+    appendMapIncrements(entry.incFields, 'browsers', bucket.browsers);
+    appendMapIncrements(entry.incFields, 'os', bucket.os);
+    appendMapIncrements(entry.incFields, 'utmSources', bucket.utmSources);
+    appendMapIncrements(entry.incFields, 'utmMediums', bucket.utmMediums);
+    appendMapIncrements(entry.incFields, 'utmCampaigns', bucket.utmCampaigns);
+  }
+
+  const userBucketOps: any[] = [];
+  for (const entry of userRollupMap.values()) {
+    const updateDoc: Record<string, any> = { $inc: entry.incFields };
+    if (entry.granularity === 'hour') {
+      updateDoc.$setOnInsert = {
+        expiresAt: new Date(entry.bucketStart.getTime() + HOURLY_BUCKET_TTL_MS),
+      };
+    }
+    userBucketOps.push({
+      updateOne: {
+        filter: {
+          granularity: entry.granularity,
+          userId: entry.userObjectId,
+          bucketStart: entry.bucketStart,
+        },
+        update: updateDoc,
+        upsert: true,
+      },
+    });
+  }
+
   const writeTasks: Promise<any>[] = [];
   if (urlOps.length > 0) {
     writeTasks.push(UrlModel.bulkWrite(urlOps, { ordered: false }));
   }
   if (bucketOps.length > 0) {
     writeTasks.push(UrlAnalyticsBucketModel.bulkWrite(bucketOps, { ordered: false }));
+  }
+  if (userBucketOps.length > 0) {
+    writeTasks.push(UserAnalyticsBucketModel.bulkWrite(userBucketOps, { ordered: false }));
   }
 
   if (writeTasks.length > 0) {
@@ -137,12 +209,12 @@ export const flushCoalescedAnalyticsDB = async (
 
   return {
     mongoBulkCalls: writeTasks.length,
-    mongoDocOps: urlOps.length + bucketOps.length,
+    mongoDocOps: urlOps.length + bucketOps.length + userBucketOps.length,
   };
 };
 
 export interface LeanAnalyticsBucket {
-  shortId: string;
+  shortId?: string;
   userId?: Types.ObjectId | string;
   granularity: BucketGranularity;
   bucketStart: Date;
@@ -195,6 +267,45 @@ export const getAnalyticsBucketsForShortIdDB = async (
     .lean<LeanAnalyticsBucket[]>();
 };
 
+export const getUserRollupBucketsDB = async (
+  userId: string,
+  granularity: BucketGranularity,
+  startDate: Date,
+  endDate: Date
+): Promise<LeanAnalyticsBucket[]> => {
+  const userObjectId = toNormalizedObjectId(userId);
+  if (!userObjectId) {
+    return [];
+  }
+
+  return UserAnalyticsBucketModel.find({
+    granularity,
+    userId: userObjectId,
+    bucketStart: { $gte: startDate, $lte: endDate },
+  })
+    .sort({ bucketStart: 1 })
+    .lean<LeanAnalyticsBucket[]>();
+};
+
+export const getAnalyticsBucketsForShortIdsDB = async (
+  shortIds: string[],
+  granularity: BucketGranularity,
+  startDate: Date,
+  endDate: Date
+): Promise<LeanAnalyticsBucket[]> => {
+  if (shortIds.length === 0) {
+    return [];
+  }
+
+  return UrlAnalyticsBucketModel.find({
+    granularity,
+    shortId: { $in: shortIds },
+    bucketStart: { $gte: startDate, $lte: endDate },
+  })
+    .select({ shortId: 1, bucketStart: 1, totalClicks: 1, uniqueClicks: 1, botClicks: 1 })
+    .lean<LeanAnalyticsBucket[]>();
+};
+
 // Track backfilled users in memory so legacy migration checks run at most once per process per user
 const backfilledUsers = new Set<string>();
 
@@ -236,6 +347,13 @@ export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<vo
 
   const userObjectId = toNormalizedObjectId(userId);
   if (!userObjectId) {
+    return;
+  }
+
+  // O(1) indexed check: if this user already has any analytics bucket, skip scanning all legacy URLs
+  const hasAnyBucket = await UrlAnalyticsBucketModel.exists({ userId: userObjectId });
+  if (hasAnyBucket) {
+    backfilledUsers.add(userId);
     return;
   }
 

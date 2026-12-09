@@ -45,7 +45,18 @@ const urlSchema: Schema = new Schema<IUrl>(
 urlSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 }); //Auto-delete expired documents
 urlSchema.index({ createdAt: -1 });
 urlSchema.index({ clicks: -1 });
-urlSchema.index({ userId: 1, clicks: -1 });
-urlSchema.index({ userId: 1, _id: -1 });
+// Partial indexes exclude soft-deleted tombstones (deletedAt !== null) so active queries never scan deleted rows
+urlSchema.index(
+  { userId: 1, clicks: -1, _id: -1 },
+  { name: "userId_active_clicks_desc", partialFilterExpression: { deletedAt: null } }
+);
+urlSchema.index(
+  { userId: 1, _id: -1 },
+  { name: "userId_active_id_desc", partialFilterExpression: { deletedAt: null } }
+);
+urlSchema.index(
+  { userId: 1, expiresAt: 1, _id: -1 },
+  { name: "userId_active_expiresAt", partialFilterExpression: { deletedAt: null } }
+);
 
 export const UrlModel = mongoose.model<IUrl>("Url", urlSchema);

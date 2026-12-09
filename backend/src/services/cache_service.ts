@@ -104,3 +104,58 @@ export const getCachedUrl = async (shortId: string): Promise<CacheLookupResult> 
 		return { status: "miss" };
 	}
 };
+
+// ==================== User Overview Stats Cache (30s TTL) ====================
+
+const USER_STATS_TTL_SEC = 30;
+const userStatsKey = (userId: string): string => `analytics:stats:${userId}`;
+
+export interface CachedUserStats {
+	totalUrls: number;
+	activeUrls: number;
+	totalClicks: number;
+}
+
+export const getCachedUserStats = async (userId: string): Promise<CachedUserStats | null> => {
+	try {
+		const redisClient = getRedisClient();
+		const raw = await redisClient.get(userStatsKey(userId));
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as CachedUserStats;
+		if (
+			parsed &&
+			typeof parsed.totalUrls === "number" &&
+			typeof parsed.activeUrls === "number" &&
+			typeof parsed.totalClicks === "number"
+		) {
+			return parsed;
+		}
+		return null;
+	} catch {
+		return null;
+	}
+};
+
+export const setCachedUserStats = async (
+	userId: string,
+	stats: CachedUserStats
+): Promise<void> => {
+	try {
+		const redisClient = getRedisClient();
+		await redisClient.set(userStatsKey(userId), JSON.stringify(stats), {
+			EX: USER_STATS_TTL_SEC,
+		});
+	} catch {
+		// Fail open when Redis is unavailable
+	}
+};
+
+export const invalidateCachedUserStats = async (userId?: string): Promise<void> => {
+	if (!userId) return;
+	try {
+		const redisClient = getRedisClient();
+		await redisClient.del(userStatsKey(userId));
+	} catch {
+		// Best-effort invalidation; 30s TTL bounds staleness
+	}
+};

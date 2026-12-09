@@ -51,13 +51,24 @@ const urlService = {
     }
   },
 
-  async getMyUrls(cursor?: string): Promise<UrlsResponse> {
+  async getMyUrls(
+    cursor?: string,
+    filters?: { q?: string; status?: string; limit?: number }
+  ): Promise<UrlsResponse> {
     if (!authService.getAccessToken()) {
       throw new Error('Not authenticated');
     }
 
     try {
-      const response = await apiClient.get('/my-urls', { params: cursor ? { cursor } : undefined });
+      const params: Record<string, string | number> = {};
+      if (cursor) params.cursor = cursor;
+      if (filters?.q?.trim()) params.q = filters.q.trim();
+      if (filters?.status && filters.status !== 'all') params.status = filters.status;
+      if (filters?.limit) params.limit = filters.limit;
+
+      const response = await apiClient.get('/my-urls', {
+        params: Object.keys(params).length > 0 ? params : undefined,
+      });
       const result = urlsResponseSchema.safeParse(response.data);
       if (!result.success) {
         throw new Error(result.error.issues[0]?.message ?? 'Unexpected response format while fetching your URLs');

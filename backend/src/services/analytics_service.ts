@@ -3,7 +3,9 @@ import {
   decodeBucketMapKey,
   ensureLegacyClicksBackfilledDB,
   getAnalyticsBucketsForShortIdDB,
+  getAnalyticsBucketsForShortIdsDB,
   getAnalyticsBucketsForUserDB,
+  getUserRollupBucketsDB,
   type LeanAnalyticsBucket,
 } from '../dao/analytics_dao.js';
 import {
@@ -205,15 +207,17 @@ const aggregateBuckets = (
       slot.botClicks += tBot;
     }
 
-    const linkStat = perShortIdWindow.get(b.shortId) ?? {
-      clicks: 0,
-      uniqueClicks: 0,
-      botClicks: 0,
-    };
-    linkStat.clicks += tTotal;
-    linkStat.uniqueClicks += tUnique;
-    linkStat.botClicks += tBot;
-    perShortIdWindow.set(b.shortId, linkStat);
+    if (b.shortId) {
+      const linkStat = perShortIdWindow.get(b.shortId) ?? {
+        clicks: 0,
+        uniqueClicks: 0,
+        botClicks: 0,
+      };
+      linkStat.clicks += tTotal;
+      linkStat.uniqueClicks += tUnique;
+      linkStat.botClicks += tBot;
+      perShortIdWindow.set(b.shortId, linkStat);
+    }
 
     mergeCounterMap(countriesMap, b.countries);
     mergeCounterMap(referrersMap, b.referrers);
@@ -266,10 +270,10 @@ export const getOverviewAnalytics = async (
 
   const windowCfg = computeRangeWindow(range);
 
-  const [urlOverview, topUrls, buckets, pipeline] = await Promise.all([
+  const [urlOverview, topUrls, userRollupBuckets, pipeline] = await Promise.all([
     getAnalyticsStatsDB(userId),
     getTopUrlsByUserIdDB(userId, Math.max(trendingTopN, 10)),
-    getAnalyticsBucketsForUserDB(
+    getUserRollupBucketsDB(
       userId,
       windowCfg.granularity,
       windowCfg.startDate,
@@ -278,10 +282,46 @@ export const getOverviewAnalytics = async (
     getStreamPipelineMetrics(),
   ]);
 
-  const aggregated = aggregateBuckets(buckets, windowCfg);
+  let aggregated: ReturnType<typeof aggregateBuckets>;
+  let perShortIdWindow: Map<string, { clicks: number; uniqueClicks: number; botClicks: number }>;
+
+  if (userRollupBuckets.length > 0) {
+    // O(window) path: <= 30 rollup docs for 30d regardless of whether the user owns 10 or 1M links
+    aggregated = aggregateBuckets(userRollupBuckets, windowCfg);
+    const topShortIds = topUrls.slice(0, trendingTopN).map((u) => u.shortId);
+    const topLinkBuckets = await getAnalyticsBucketsForShortIdsDB(
+      topShortIds,
+      windowCfg.granularity,
+      windowCfg.startDate,
+      windowCfg.endDate
+    );
+    perShortIdWindow = new Map();
+    for (const b of topLinkBuckets) {
+      if (!b.shortId) continue;
+      const stat = perShortIdWindow.get(b.shortId) ?? {
+        clicks: 0,
+        uniqueClicks: 0,
+        botClicks: 0,
+      };
+      stat.clicks += Number(b.totalClicks ?? 0);
+      stat.uniqueClicks += Number(b.uniqueClicks ?? 0);
+      stat.botClicks += Number(b.botClicks ?? 0);
+      perShortIdWindow.set(b.shortId, stat);
+    }
+  } else {
+    // Backward-compatible fallback for historical buckets written before user_analytics_buckets existed
+    const legacyBuckets = await getAnalyticsBucketsForUserDB(
+      userId,
+      windowCfg.granularity,
+      windowCfg.startDate,
+      windowCfg.endDate
+    );
+    aggregated = aggregateBuckets(legacyBuckets, windowCfg);
+    perShortIdWindow = aggregated.perShortIdWindow;
+  }
 
   const trending: TrendingLinkItem[] = topUrls.slice(0, trendingTopN).map((u) => {
-    const win = aggregated.perShortIdWindow.get(u.shortId);
+    const win = perShortIdWindow.get(u.shortId);
     return {
       shortId: u.shortId,
       originalUrl: u.originalUrl,

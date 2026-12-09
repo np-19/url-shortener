@@ -1,8 +1,26 @@
 import { Types } from "mongoose";
 import { UrlModel } from "../models/url_model.js";
 import { neverExpiresAt } from "../config/constants.js";
+import {
+    getCachedUserStats,
+    setCachedUserStats,
+    type CachedUserStats,
+} from "../services/cache_service.js";
 import type { IUrl } from "../types/mongo_types.js";
 import type { CreateUrlRecord } from "../types/url_types.js";
+
+const EXPIRING_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type UrlStatusFilter = "all" | "active" | "expiring" | "expired";
+
+export interface GetUserUrlsOptions {
+    cursor?: string;
+    limit?: number;
+    search?: string;
+    status?: UrlStatusFilter;
+}
+
+const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const getNormalizedUserId = (userId: string): string | Types.ObjectId => {
     return Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : userId;
@@ -29,15 +47,49 @@ export const isAliasInUseDB = async (shortId: string): Promise<boolean> => {
     return url !== null;
 };
 
-export const getUrlsByUserIdDB = async (userId: string, cursor?: string, limit: number = 20): Promise<IUrl[]> => {
-    const query: any = { userId: getNormalizedUserId(userId), deletedAt: null };
-    if (cursor) {
-        query._id = { $lt: cursor };
+export const getUrlsByUserIdDB = async (
+    userId: string,
+    options: GetUserUrlsOptions = {}
+): Promise<{ urls: IUrl[]; hasMore: boolean; nextCursor: string | null }> => {
+    const safeLimit = Math.min(Math.max(1, options.limit ?? 20), 100);
+    const query: Record<string, any> = {
+        userId: getNormalizedUserId(userId),
+        deletedAt: null,
+    };
+
+    if (options.cursor && Types.ObjectId.isValid(options.cursor)) {
+        query._id = { $lt: new Types.ObjectId(options.cursor) };
     }
-    const urls: IUrl[] = await UrlModel.find(query)
+
+    const now = new Date();
+    const expiringCutoff = new Date(now.getTime() + EXPIRING_THRESHOLD_MS);
+    if (options.status === "expired") {
+        query.expiresAt = { $lte: now };
+    } else if (options.status === "expiring") {
+        query.expiresAt = { $gt: now, $lte: expiringCutoff };
+    } else if (options.status === "active") {
+        query.expiresAt = { $gt: expiringCutoff };
+    }
+
+    const trimmedSearch = options.search?.trim();
+    if (trimmedSearch) {
+        const pattern = escapeRegex(trimmedSearch.slice(0, 100));
+        query.$or = [
+            { shortId: { $regex: pattern, $options: "i" } },
+            { originalUrl: { $regex: pattern, $options: "i" } },
+        ];
+    }
+
+    // Fetch limit + 1 to determine exact hasMore without a separate countDocuments query
+    const rows: IUrl[] = await UrlModel.find(query)
         .sort({ _id: -1 })
-        .limit(limit);
-    return urls;
+        .limit(safeLimit + 1);
+
+    const hasMore = rows.length > safeLimit;
+    const urls = hasMore ? rows.slice(0, safeLimit) : rows;
+    const nextCursor = hasMore ? String(urls[urls.length - 1]._id) : null;
+
+    return { urls, hasMore, nextCursor };
 };
 
 export const updateUrlByShortIdDB = async (
@@ -81,7 +133,12 @@ export const softDeleteUrlByShortIdDB = async (
 
 export const getAnalyticsStatsDB = async (
     userId: string
-): Promise<{ totalUrls: number; activeUrls: number; totalClicks: number }> => {
+): Promise<CachedUserStats> => {
+    const cached = await getCachedUserStats(userId);
+    if (cached) {
+        return cached;
+    }
+
     const now = new Date();
     const result = await UrlModel.aggregate([
         { $match: { userId: getNormalizedUserId(userId), deletedAt: null } },
@@ -99,15 +156,17 @@ export const getAnalyticsStatsDB = async (
         },
     ]);
 
-    if (result.length === 0) {
-        return { totalUrls: 0, activeUrls: 0, totalClicks: 0 };
-    }
+    const stats: CachedUserStats =
+        result.length === 0
+            ? { totalUrls: 0, activeUrls: 0, totalClicks: 0 }
+            : {
+                  totalUrls: result[0].totalUrls,
+                  activeUrls: result[0].activeUrls,
+                  totalClicks: result[0].totalClicks,
+              };
 
-    return {
-        totalUrls: result[0].totalUrls,
-        activeUrls: result[0].activeUrls,
-        totalClicks: result[0].totalClicks,
-    };
+    await setCachedUserStats(userId, stats);
+    return stats;
 };
 
 export const getTopUrlsByUserIdDB = async (userId: string, limit: number = 10): Promise<IUrl[]> => {

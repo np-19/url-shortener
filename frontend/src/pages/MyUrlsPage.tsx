@@ -65,11 +65,27 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export default function MyUrlsPage() {
   const navigate = useNavigate();
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const { urls, loading, loadingMore, isRefreshing, error, hasMore, refresh, loadMore } =
-    usePaginatedUrls('my-urls', (cursor) => urlService.getMyUrls(cursor));
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { urls, loading, loadingMore, isRefreshing, error, hasMore, refresh, loadMore } =
+    usePaginatedUrls(
+      ['my-urls', debouncedSearch, statusFilter],
+      (cursor) =>
+        urlService.getMyUrls(cursor, {
+          q: debouncedSearch || undefined,
+          status: statusFilter,
+        })
+    );
   const [sorting, setSorting] = useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [qrTarget, setQrTarget] = useState<QrTarget | null>(null);
   const [editTarget, setEditTarget] = useState<EditLinkTarget | null>(null);

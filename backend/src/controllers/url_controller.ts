@@ -7,10 +7,12 @@ import {
   isAliasInUseDB,
   softDeleteUrlByShortIdDB,
   updateUrlByShortIdDB,
+  type UrlStatusFilter,
 } from "../dao/url_dao.js";
 import {
   deleteCachedUrl,
   getCachedUrl,
+  invalidateCachedUserStats,
   setCachedNotFound,
   setCachedUrl,
 } from "../services/cache_service.js";
@@ -99,6 +101,7 @@ export const createUrlController = async (
 
   // Store in cache with bounded safety TTL + owner userId so cache hits attribute analytics without DB reads
   await setCachedUrl(shortId, urlToSave.originalUrl, urlToSave.expiresAt, userId);
+  void invalidateCachedUserStats(userId);
 
   // Register slug in shared Redis Cuckoo filter (idempotent CF.ADDNX)
   runInBackground(() => addToCuckoo(shortId), "cuckoo-add");
@@ -149,6 +152,9 @@ export const updateUrlController = async (
 
   // Invalidate Redis cache AFTER MongoDB write succeeds so next redirect reads fresh data
   await deleteCachedUrl(shortId);
+  if (updates.expiresAt !== undefined) {
+    void invalidateCachedUserStats(userId);
+  }
 
   res.status(200).json({ url: updated });
 };
@@ -176,6 +182,7 @@ export const deleteUrlController = async (
   // Safe to call CF.DEL here because softDeleteUrlByShortIdDB guarantees at-most-once deletion.
   await deleteCachedUrl(shortId);
   await setCachedNotFound(shortId);
+  void invalidateCachedUserStats(userId);
   runInBackground(() => removeFromCuckoo(shortId), "cuckoo-del");
 
   res.status(200).json({ deleted: true, shortId });
@@ -246,12 +253,22 @@ export const getMyUrlsController = async (
     throw new ExpressError("Unauthorized", 401);
   }
 
-  const cursor = req.query.cursor as string | undefined;
-  const limit = parseInt(req.query.limit as string) || 20;
+  const cursor = typeof req.query.cursor === "string" ? req.query.cursor.trim() : undefined;
+  const parsedLimit = parseInt(String(req.query.limit ?? ""), 10);
+  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 20;
+  const search = typeof req.query.q === "string" ? req.query.q.trim() : undefined;
+  const rawStatus = typeof req.query.status === "string" ? req.query.status.trim().toLowerCase() : "all";
+  const status: UrlStatusFilter =
+    rawStatus === "active" || rawStatus === "expiring" || rawStatus === "expired"
+      ? rawStatus
+      : "all";
 
-  const urls = await getUrlsByUserIdDB(userId, cursor, limit);
-  const hasMore = urls.length === limit;
-  const nextCursor = hasMore ? urls[urls.length - 1]._id : null;
+  const { urls, nextCursor, hasMore } = await getUrlsByUserIdDB(userId, {
+    cursor,
+    limit,
+    search,
+    status,
+  });
 
   res.status(200).json({ urls, nextCursor, hasMore });
 };

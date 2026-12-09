@@ -4,12 +4,13 @@ import type { UrlItem, UrlsResponse } from '../services';
 type FetchUrls = (cursor?: string) => Promise<UrlsResponse>;
 
 export const usePaginatedUrls = (
-  queryKey: string,
+  queryKey: string | readonly unknown[],
   fetchUrls: FetchUrls,
   options?: { enabled?: boolean }
 ) => {
+  const normalizedKey = Array.isArray(queryKey) ? queryKey : [queryKey];
   const query = useInfiniteQuery<UrlsResponse, Error>({
-    queryKey: [queryKey],
+    queryKey: normalizedKey,
     queryFn: ({ pageParam }) => fetchUrls(pageParam as string | undefined),
     enabled: options?.enabled ?? true,
     initialPageParam: undefined as string | undefined,
