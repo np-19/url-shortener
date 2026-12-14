@@ -2,6 +2,11 @@ import { Types } from "mongoose";
 import { UrlModel } from "../models/url_model.js";
 import { neverExpiresAt } from "../config/constants.js";
 import {
+    getAllTimeBucketClicksByShortIdsDB,
+    getAllTimeBucketClicksForShortIdDB,
+    getAllTimeBucketClicksForUserDB,
+} from "./analytics_dao.js";
+import {
     getCachedUserStats,
     setCachedUserStats,
     type CachedUserStats,
@@ -83,11 +88,20 @@ export const getUrlsByUserIdDB = async (
     // Fetch limit + 1 to determine exact hasMore without a separate countDocuments query
     const rows: IUrl[] = await UrlModel.find(query)
         .sort({ _id: -1 })
-        .limit(safeLimit + 1);
+        .limit(safeLimit + 1)
+        .lean<IUrl[]>();
 
     const hasMore = rows.length > safeLimit;
-    const urls = hasMore ? rows.slice(0, safeLimit) : rows;
-    const nextCursor = hasMore ? String(urls[urls.length - 1]._id) : null;
+    const pageRows = hasMore ? rows.slice(0, safeLimit) : rows;
+    const nextCursor = hasMore ? String(pageRows[pageRows.length - 1]._id) : null;
+
+    const bucketClicksMap = await getAllTimeBucketClicksByShortIdsDB(
+        pageRows.map((row) => row.shortId)
+    );
+    const urls = pageRows.map((row) => ({
+        ...row,
+        clicks: bucketClicksMap.get(row.shortId) ?? 0,
+    })) as IUrl[];
 
     return { urls, hasMore, nextCursor };
 };
@@ -97,7 +111,7 @@ export const updateUrlByShortIdDB = async (
     userId: string,
     updates: { originalUrl?: string; expiresAt?: Date }
 ): Promise<IUrl | null> => {
-    return UrlModel.findOneAndUpdate(
+    const updated = await UrlModel.findOneAndUpdate(
         {
             shortId,
             userId: getNormalizedUserId(userId),
@@ -106,7 +120,14 @@ export const updateUrlByShortIdDB = async (
         },
         { $set: updates },
         { new: true }
-    );
+    ).lean<IUrl | null>();
+
+    if (!updated) {
+        return null;
+    }
+
+    const bucketClicks = await getAllTimeBucketClicksForShortIdDB(shortId);
+    return { ...updated, clicks: bucketClicks } as IUrl;
 };
 
 export const softDeleteUrlByShortIdDB = async (
@@ -140,33 +161,52 @@ export const getAnalyticsStatsDB = async (
     }
 
     const now = new Date();
-    const result = await UrlModel.aggregate([
-        { $match: { userId: getNormalizedUserId(userId), deletedAt: null } },
-        {
-            $group: {
-                _id: null,
-                totalUrls: { $sum: 1 },
-                activeUrls: {
-                    $sum: {
-                        $cond: [{ $gt: ["$expiresAt", now] }, 1, 0],
+    const [result, totalClicks] = await Promise.all([
+        UrlModel.aggregate([
+            { $match: { userId: getNormalizedUserId(userId), deletedAt: null } },
+            {
+                $group: {
+                    _id: null,
+                    totalUrls: { $sum: 1 },
+                    activeUrls: {
+                        $sum: {
+                            $cond: [{ $gt: ["$expiresAt", now] }, 1, 0],
+                        },
                     },
                 },
-                totalClicks: { $sum: "$clicks" },
             },
-        },
+        ]),
+        getAllTimeBucketClicksForUserDB(userId),
     ]);
 
     const stats: CachedUserStats =
         result.length === 0
-            ? { totalUrls: 0, activeUrls: 0, totalClicks: 0 }
+            ? { totalUrls: 0, activeUrls: 0, totalClicks }
             : {
                   totalUrls: result[0].totalUrls,
                   activeUrls: result[0].activeUrls,
-                  totalClicks: result[0].totalClicks,
+                  totalClicks,
               };
 
     await setCachedUserStats(userId, stats);
     return stats;
+};
+
+export const findActiveUrlsByShortIdsDB = async (
+    userId: string,
+    shortIds: string[]
+): Promise<IUrl[]> => {
+    if (shortIds.length === 0) {
+        return [];
+    }
+
+    return UrlModel.find({
+        userId: getNormalizedUserId(userId),
+        shortId: { $in: shortIds },
+        deletedAt: null,
+    })
+        .select({ shortId: 1, originalUrl: 1, createdAt: 1, expiresAt: 1 })
+        .lean<IUrl[]>();
 };
 
 export const getTopUrlsByUserIdDB = async (userId: string, limit: number = 10): Promise<IUrl[]> => {

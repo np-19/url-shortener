@@ -33,11 +33,6 @@ const urlSchema: Schema = new Schema<IUrl>(
             type: Date,
             default: null
         },
-        clicksByDate: {
-            type: Map,
-            of: Number,
-            default: {}
-        },
     },
     { timestamps: true }
 );

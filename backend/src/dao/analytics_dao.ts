@@ -306,154 +306,113 @@ export const getAnalyticsBucketsForShortIdsDB = async (
     .lean<LeanAnalyticsBucket[]>();
 };
 
-// Track backfilled users in memory so legacy migration checks run at most once per process per user
-const backfilledUsers = new Set<string>();
+export interface WindowLinkStats {
+  shortId: string;
+  clicks: number;
+  uniqueClicks: number;
+  botClicks: number;
+}
 
-const buildLegacyBucketOp = (
-  shortId: string,
-  userObjectId: Types.ObjectId,
-  bucketStart: Date,
-  count: number
-) => ({
-  updateOne: {
-    filter: { granularity: 'day', shortId, bucketStart },
-    update: {
-      $setOnInsert: {
-        userId: userObjectId,
-        totalClicks: count,
-        humanClicks: count,
-        botClicks: 0,
-        uniqueClicks: count,
-        countries: { Unknown: count },
-        referrers: { Direct: count },
-        devices: { desktop: count },
-        browsers: { Other: count },
-        os: { Other: count },
-      },
-    },
-    upsert: true,
-  },
-});
+export const getAllTimeBucketClicksForShortIdDB = async (shortId: string): Promise<number> => {
+  const result = await UrlAnalyticsBucketModel.aggregate<{ _id: null; totalClicks: number }>([
+    { $match: { granularity: 'day', shortId } },
+    { $group: { _id: null, totalClicks: { $sum: '$totalClicks' } } },
+  ]);
+  return Number(result[0]?.totalClicks ?? 0);
+};
 
-const buildLegacyUserRollupOp = (
-  userObjectId: Types.ObjectId,
-  bucketStart: Date,
-  count: number
-) => ({
-  updateOne: {
-    filter: { granularity: 'day', userId: userObjectId, bucketStart },
-    update: {
-      $setOnInsert: {
-        totalClicks: count,
-        humanClicks: count,
-        botClicks: 0,
-        uniqueClicks: count,
-        countries: { Unknown: count },
-        referrers: { Direct: count },
-        devices: { desktop: count },
-        browsers: { Other: count },
-        os: { Other: count },
-      },
-    },
-    upsert: true,
-  },
-});
-
-/**
- * Idempotently backfills pre-existing legacy `UrlModel.clicksByDate` (or creation-day `clicks`)
- * into both `url_analytics_buckets` and `user_analytics_buckets` using `$setOnInsert`, ensuring
- * existing links show historical data on the dashboard without ever overwriting or double-counting
- * new stream buckets.
- */
-export const ensureLegacyClicksBackfilledDB = async (userId: string): Promise<void> => {
-  if (backfilledUsers.has(userId)) {
-    return;
+export const getAllTimeBucketClicksByShortIdsDB = async (
+  shortIds: string[]
+): Promise<Map<string, number>> => {
+  const map = new Map<string, number>();
+  if (shortIds.length === 0) {
+    return map;
   }
 
+  const rows = await UrlAnalyticsBucketModel.aggregate<{ _id: string; totalClicks: number }>([
+    { $match: { granularity: 'day', shortId: { $in: shortIds } } },
+    { $group: { _id: '$shortId', totalClicks: { $sum: '$totalClicks' } } },
+  ]);
+
+  for (const row of rows) {
+    if (row._id) {
+      map.set(row._id, Number(row.totalClicks ?? 0));
+    }
+  }
+  return map;
+};
+
+export const getAllTimeBucketClicksForUserDB = async (userId: string): Promise<number> => {
   const userObjectId = toNormalizedObjectId(userId);
   if (!userObjectId) {
-    return;
+    return 0;
   }
 
-  // O(1) indexed checks using `{ granularity: 1, userId: 1, bucketStart: 1 }` on both collections
-  const [hasUrlBucket, hasUserRollup] = await Promise.all([
-    UrlAnalyticsBucketModel.exists({ granularity: 'day', userId: userObjectId }),
-    UserAnalyticsBucketModel.exists({ granularity: 'day', userId: userObjectId }),
+  const result = await UrlAnalyticsBucketModel.aggregate<{ _id: null; totalClicks: number }>([
+    { $match: { granularity: 'day', userId: userObjectId } },
+    { $group: { _id: null, totalClicks: { $sum: '$totalClicks' } } },
   ]);
-  if (hasUrlBucket && hasUserRollup) {
-    backfilledUsers.add(userId);
-    return;
+  return Number(result[0]?.totalClicks ?? 0);
+};
+
+export const getTopShortIdsByWindowDB = async (
+  userId: string,
+  granularity: BucketGranularity,
+  startDate: Date,
+  endDate: Date,
+  limit: number
+): Promise<WindowLinkStats[]> => {
+  const userObjectId = toNormalizedObjectId(userId);
+  if (!userObjectId || limit <= 0) {
+    return [];
   }
 
-  const legacyUrls = await UrlModel.find({
-    userId: userObjectId,
-    clicks: { $gt: 0 },
-  })
-    .select({ shortId: 1, userId: 1, clicks: 1, createdAt: 1, clicksByDate: 1 })
-    .lean<
-      Array<{
-        shortId: string;
-        userId?: Types.ObjectId;
-        clicks: number;
-        createdAt: Date;
-        clicksByDate?: Record<string, number> | Map<string, number>;
-      }>
-    >();
+  const rows = await UrlAnalyticsBucketModel.aggregate<{
+    _id: string;
+    clicks: number;
+    uniqueClicks: number;
+    botClicks: number;
+  }>([
+    {
+      $match: {
+        granularity,
+        userId: userObjectId,
+        bucketStart: { $gte: startDate, $lte: endDate },
+      },
+    },
+    {
+      $group: {
+        _id: '$shortId',
+        clicks: { $sum: '$totalClicks' },
+        uniqueClicks: { $sum: '$uniqueClicks' },
+        botClicks: { $sum: '$botClicks' },
+      },
+    },
+    { $match: { clicks: { $gt: 0 } } },
+    { $sort: { clicks: -1, _id: 1 } },
+    { $limit: limit },
+  ]);
 
-  const urlOps: any[] = [];
-  const dailyUserTotals = new Map<number, number>();
+  return rows.map((row) => ({
+    shortId: row._id,
+    clicks: Number(row.clicks ?? 0),
+    uniqueClicks: Number(row.uniqueClicks ?? 0),
+    botClicks: Number(row.botClicks ?? 0),
+  }));
+};
 
-  for (const url of legacyUrls) {
-    const rawMap =
-      url.clicksByDate instanceof Map
-        ? Object.fromEntries(url.clicksByDate)
-        : url.clicksByDate ?? {};
-    const entries = Object.entries(rawMap).filter(([, count]) => Number(count) > 0);
-
-    if (entries.length > 0) {
-      for (const [dayStr, rawCount] of entries) {
-        const count = Number(rawCount);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr) || count <= 0) continue;
-        const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
-        if (Number.isNaN(bucketStart.getTime())) continue;
-        if (!hasUrlBucket) {
-          urlOps.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, count));
-        }
-        dailyUserTotals.set(
-          bucketStart.getTime(),
-          (dailyUserTotals.get(bucketStart.getTime()) ?? 0) + count
-        );
-      }
-    } else if (url.clicks > 0 && url.createdAt) {
-      const dayStr = new Date(url.createdAt).toISOString().slice(0, 10);
-      const bucketStart = new Date(`${dayStr}T00:00:00.000Z`);
-      if (!hasUrlBucket) {
-        urlOps.push(buildLegacyBucketOp(url.shortId, userObjectId, bucketStart, url.clicks));
-      }
-      dailyUserTotals.set(
-        bucketStart.getTime(),
-        (dailyUserTotals.get(bucketStart.getTime()) ?? 0) + url.clicks
-      );
-    }
+export const getEarliestUserBucketDateDB = async (userId: string): Promise<Date | null> => {
+  const userObjectId = toNormalizedObjectId(userId);
+  if (!userObjectId) {
+    return null;
   }
 
-  const userRollupOps: any[] = [];
-  if (!hasUserRollup) {
-    for (const [ts, count] of dailyUserTotals.entries()) {
-      userRollupOps.push(buildLegacyUserRollupOp(userObjectId, new Date(ts), count));
-    }
-  }
+  const earliest = await UrlAnalyticsBucketModel.findOne(
+    { granularity: 'day', userId: userObjectId },
+    { bucketStart: 1, _id: 0 }
+  )
+    .sort({ bucketStart: 1 })
+    .lean<{ bucketStart?: Date } | null>();
 
-  const writeTasks: Promise<any>[] = [];
-  if (urlOps.length > 0) {
-    writeTasks.push(UrlAnalyticsBucketModel.bulkWrite(urlOps, { ordered: false }));
-  }
-  if (userRollupOps.length > 0) {
-    writeTasks.push(UserAnalyticsBucketModel.bulkWrite(userRollupOps, { ordered: false }));
-  }
-  if (writeTasks.length > 0) {
-    await Promise.all(writeTasks);
-  }
-
-  backfilledUsers.add(userId);
+  return earliest?.bucketStart ? new Date(earliest.bucketStart) : null;
 };

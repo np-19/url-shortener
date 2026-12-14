@@ -9,7 +9,6 @@ export interface IUrl extends Document {
   expiresAt: Date;
   deletedAt?: Date | null;
   updatedAt: Date;
-  clicksByDate?: Map<string, number> | Record<string, number>;
 }
 
 export interface IUser extends Document {

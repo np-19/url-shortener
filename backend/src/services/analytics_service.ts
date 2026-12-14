@@ -1,17 +1,19 @@
 import { trendingTopN } from '../config/constants.js';
 import {
   decodeBucketMapKey,
-  ensureLegacyClicksBackfilledDB,
+  getAllTimeBucketClicksByShortIdsDB,
+  getAllTimeBucketClicksForShortIdDB,
   getAnalyticsBucketsForShortIdDB,
-  getAnalyticsBucketsForShortIdsDB,
   getAnalyticsBucketsForUserDB,
+  getEarliestUserBucketDateDB,
+  getTopShortIdsByWindowDB,
   getUserRollupBucketsDB,
   type LeanAnalyticsBucket,
 } from '../dao/analytics_dao.js';
 import {
+  findActiveUrlsByShortIdsDB,
   findUrlByShortIdDB,
   getAnalyticsStatsDB,
-  getTopUrlsByUserIdDB,
 } from '../dao/url_dao.js';
 import type {
   AnalyticsBreakdowns,
@@ -273,72 +275,69 @@ export const getOverviewAnalytics = async (
   userId: string,
   range: AnalyticsRange = '30d'
 ): Promise<OverviewAnalyticsResponse> => {
-  await ensureLegacyClicksBackfilledDB(userId);
+  const earliestBucketDate =
+    range === 'all' ? (await getEarliestUserBucketDateDB(userId)) ?? undefined : undefined;
+  const windowCfg = computeRangeWindow(
+    range,
+    earliestBucketDate ?? (range === 'all' ? new Date(Date.now() - 29 * DAY_MS) : undefined)
+  );
 
-  const windowCfg = computeRangeWindow(range);
-
-  const [urlOverview, topUrls, userRollupBuckets] = await Promise.all([
+  const [urlOverview, userRollupBuckets, topWindowLinks] = await Promise.all([
     getAnalyticsStatsDB(userId),
-    getTopUrlsByUserIdDB(userId, Math.max(trendingTopN, 10)),
     getUserRollupBucketsDB(
       userId,
       windowCfg.granularity,
       windowCfg.startDate,
       windowCfg.endDate
     ),
+    getTopShortIdsByWindowDB(
+      userId,
+      windowCfg.granularity,
+      windowCfg.startDate,
+      windowCfg.endDate,
+      Math.max(trendingTopN, 10)
+    ),
   ]);
 
   let aggregated: ReturnType<typeof aggregateBuckets>;
-  let perShortIdWindow: Map<string, { clicks: number; uniqueClicks: number; botClicks: number }>;
 
   if (userRollupBuckets.length > 0) {
     // O(window) path: <= 30 rollup docs for 30d regardless of whether the user owns 10 or 1M links
     aggregated = aggregateBuckets(userRollupBuckets, windowCfg);
-    const topShortIds = topUrls.slice(0, trendingTopN).map((u) => u.shortId);
-    const topLinkBuckets = await getAnalyticsBucketsForShortIdsDB(
-      topShortIds,
-      windowCfg.granularity,
-      windowCfg.startDate,
-      windowCfg.endDate
-    );
-    perShortIdWindow = new Map();
-    for (const b of topLinkBuckets) {
-      if (!b.shortId) continue;
-      const stat = perShortIdWindow.get(b.shortId) ?? {
-        clicks: 0,
-        uniqueClicks: 0,
-        botClicks: 0,
-      };
-      stat.clicks += Number(b.totalClicks ?? 0);
-      stat.uniqueClicks += Number(b.uniqueClicks ?? 0);
-      stat.botClicks += Number(b.botClicks ?? 0);
-      perShortIdWindow.set(b.shortId, stat);
-    }
   } else {
-    // Backward-compatible fallback for historical buckets written before user_analytics_buckets existed
-    const legacyBuckets = await getAnalyticsBucketsForUserDB(
+    // Fallback to per-link analytics buckets when user_analytics_buckets has no entries for this window
+    const perLinkBuckets = await getAnalyticsBucketsForUserDB(
       userId,
       windowCfg.granularity,
       windowCfg.startDate,
       windowCfg.endDate
     );
-    aggregated = aggregateBuckets(legacyBuckets, windowCfg);
-    perShortIdWindow = aggregated.perShortIdWindow;
+    aggregated = aggregateBuckets(perLinkBuckets, windowCfg);
   }
 
-  const trending: TrendingLinkItem[] = topUrls.slice(0, trendingTopN).map((u) => {
-    const win = perShortIdWindow.get(u.shortId);
-    return {
+  const candidateShortIds = topWindowLinks.map((item) => item.shortId);
+  const [activeUrls, allTimeClicksMap] = await Promise.all([
+    findActiveUrlsByShortIdsDB(userId, candidateShortIds),
+    getAllTimeBucketClicksByShortIdsDB(candidateShortIds),
+  ]);
+  const urlByShortId = new Map(activeUrls.map((u) => [u.shortId, u]));
+
+  const trending: TrendingLinkItem[] = [];
+  for (const win of topWindowLinks) {
+    const u = urlByShortId.get(win.shortId);
+    if (!u) continue;
+    trending.push({
       shortId: u.shortId,
       originalUrl: u.originalUrl,
-      clicks: u.clicks,
-      windowClicks: win?.clicks ?? 0,
-      uniqueClicks: win?.uniqueClicks ?? 0,
-      botClicks: win?.botClicks ?? 0,
+      clicks: allTimeClicksMap.get(u.shortId) ?? win.clicks,
+      windowClicks: win.clicks,
+      uniqueClicks: win.uniqueClicks,
+      botClicks: win.botClicks,
       createdAt: new Date(u.createdAt).toISOString(),
       expiresAt: new Date(u.expiresAt).toISOString(),
-    };
-  });
+    });
+    if (trending.length >= trendingTopN) break;
+  }
 
   return {
     range,
@@ -371,16 +370,17 @@ export const getLinkAnalytics = async (
     throw new ExpressError('You do not have permission to view analytics for this URL', 403);
   }
 
-  await ensureLegacyClicksBackfilledDB(userId);
-
   const windowCfg = computeRangeWindow(range, new Date(urlDoc.createdAt));
 
-  const buckets = await getAnalyticsBucketsForShortIdDB(
-    shortId,
-    windowCfg.granularity,
-    windowCfg.startDate,
-    windowCfg.endDate
-  );
+  const [buckets, totalClicksAllTime] = await Promise.all([
+    getAnalyticsBucketsForShortIdDB(
+      shortId,
+      windowCfg.granularity,
+      windowCfg.startDate,
+      windowCfg.endDate
+    ),
+    getAllTimeBucketClicksForShortIdDB(shortId),
+  ]);
 
   const aggregated = aggregateBuckets(buckets, windowCfg);
 
@@ -408,7 +408,7 @@ export const getLinkAnalytics = async (
       originalUrl: urlDoc.originalUrl,
       createdAt: new Date(urlDoc.createdAt).toISOString(),
       expiresAt: new Date(urlDoc.expiresAt).toISOString(),
-      totalClicksAllTime: urlDoc.clicks,
+      totalClicksAllTime,
     },
     windowClicks: aggregated.windowClicks,
     humanClicks: aggregated.humanClicks,
