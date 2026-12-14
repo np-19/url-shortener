@@ -287,25 +287,6 @@ export const getUserRollupBucketsDB = async (
     .lean<LeanAnalyticsBucket[]>();
 };
 
-export const getAnalyticsBucketsForShortIdsDB = async (
-  shortIds: string[],
-  granularity: BucketGranularity,
-  startDate: Date,
-  endDate: Date
-): Promise<LeanAnalyticsBucket[]> => {
-  if (shortIds.length === 0) {
-    return [];
-  }
-
-  return UrlAnalyticsBucketModel.find({
-    granularity,
-    shortId: { $in: shortIds },
-    bucketStart: { $gte: startDate, $lte: endDate },
-  })
-    .select({ shortId: 1, bucketStart: 1, totalClicks: 1, uniqueClicks: 1, botClicks: 1 })
-    .lean<LeanAnalyticsBucket[]>();
-};
-
 export interface WindowLinkStats {
   shortId: string;
   clicks: number;

@@ -209,14 +209,6 @@ export const findActiveUrlsByShortIdsDB = async (
         .lean<IUrl[]>();
 };
 
-export const getTopUrlsByUserIdDB = async (userId: string, limit: number = 10): Promise<IUrl[]> => {
-    return UrlModel.find({ userId: getNormalizedUserId(userId), deletedAt: null })
-        .select({ shortId: 1, clicks: 1, originalUrl: 1, createdAt: 1, expiresAt: 1 })
-        .sort({ clicks: -1, _id: -1 })
-        .limit(limit)
-        .lean<IUrl[]>();
-};
-
 export const findUrlsOwnerMapDB = async (shortIds: string[]): Promise<Map<string, string>> => {
     if (shortIds.length === 0) {
         return new Map();
