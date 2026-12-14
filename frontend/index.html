@@ -2,9 +2,66 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Snipr — Editorial Link Management & Telemetry</title>
+
+    <title>Snipr — Fast URL Shortener, Custom Aliases &amp; Click Analytics</title>
+    <meta
+      name="description"
+      content="Shorten long URLs with custom branded aliases, scheduled expiration, print-ready SVG/PNG QR codes, and real-time click analytics with bot filtering and geo insights."
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#F8F6F1" />
+    <link rel="canonical" href="https://app.snipr.live/" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Snipr" />
+    <meta property="og:url" content="https://app.snipr.live/" />
+    <meta property="og:title" content="Snipr — Fast URL Shortener, Custom Aliases &amp; Click Analytics" />
+    <meta
+      property="og:description"
+      content="Shorten long URLs with custom branded aliases, scheduled expiration, print-ready QR codes, and real-time click analytics."
+    />
+    <meta property="og:image" content="https://app.snipr.live/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Snipr — Editorial Link Management and Click Telemetry" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Snipr — Fast URL Shortener, Custom Aliases &amp; Click Analytics" />
+    <meta
+      name="twitter:description"
+      content="Shorten long URLs with custom branded aliases, scheduled expiration, print-ready QR codes, and real-time click analytics."
+    />
+    <meta name="twitter:image" content="https://app.snipr.live/og-image.png" />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Snipr",
+        "url": "https://app.snipr.live/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web",
+        "description": "Fast URL shortener with custom aliases, scheduled link expiration, QR Studio (SVG & PNG), and real-time click analytics with bot filtering and geographic insights.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Custom branded short link aliases",
+          "Scheduled link expiration",
+          "Real-time click analytics with human vs. bot filtering",
+          "Geographic reach, referrer, and device breakdowns",
+          "Print-ready SVG and PNG QR code generator"
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,7 +70,7 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--app-html--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
+import { RouteSeo } from './components/seo/RouteSeo';
 import { Skeleton } from './components/ui/Skeleton';
 import { useAuthStore } from './store/useAuthStore';
 import HomePage from './pages/HomePage';
@@ -46,7 +47,7 @@ function GuestRoute({ children }: { children: React.ReactElement }) {
   return !isAuthenticated ? children : <Navigate to="/" replace />;
 }
 
-function AppRoutes() {
+export function AppRoutes() {
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
   const logout = useAuthStore((s) => s.logout);
   const initializedRef = useRef(false);
@@ -67,6 +68,7 @@ function AppRoutes() {
 
   return (
     <AppShell>
+      <RouteSeo />
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
