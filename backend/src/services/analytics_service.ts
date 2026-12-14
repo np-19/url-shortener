@@ -33,7 +33,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 export const parseAnalyticsRange = (raw?: unknown): AnalyticsRange => {
-  if (raw === '24h' || raw === '7d' || raw === '30d' || raw === '90d') {
+  if (raw === '24h' || raw === '7d' || raw === '30d' || raw === '90d' || raw === 'all') {
     return raw;
   }
   return '30d';
@@ -48,7 +48,9 @@ interface RangeWindowConfig {
   endDate: Date;
 }
 
-const computeRangeWindow = (range: AnalyticsRange): RangeWindowConfig => {
+const ALL_TIME_MAX_DAYS = 730;
+
+const computeRangeWindow = (range: AnalyticsRange, earliest?: Date): RangeWindowConfig => {
   const now = Date.now();
   if (range === '24h') {
     const endHour = truncateToHourUTC(now);
@@ -63,8 +65,14 @@ const computeRangeWindow = (range: AnalyticsRange): RangeWindowConfig => {
     };
   }
 
-  const days = range === '7d' ? 7 : range === '90d' ? 90 : 30;
   const endDay = truncateToDayUTC(now);
+  let days = range === '7d' ? 7 : range === '90d' ? 90 : 30;
+  if (range === 'all') {
+    const spanDays = earliest
+      ? Math.floor((endDay.getTime() - truncateToDayUTC(earliest.getTime()).getTime()) / DAY_MS) + 1
+      : ALL_TIME_MAX_DAYS;
+    days = Math.min(ALL_TIME_MAX_DAYS, Math.max(1, spanDays));
+  }
   const startDay = new Date(endDay.getTime() - (days - 1) * DAY_MS);
 
   return {
@@ -365,7 +373,7 @@ export const getLinkAnalytics = async (
 
   await ensureLegacyClicksBackfilledDB(userId);
 
-  const windowCfg = computeRangeWindow(range);
+  const windowCfg = computeRangeWindow(range, new Date(urlDoc.createdAt));
 
   const buckets = await getAnalyticsBucketsForShortIdDB(
     shortId,

@@ -75,4 +75,5 @@ export const RANGE_OPTIONS: Array<{ value: AnalyticsRange; label: string; descri
   { value: '7d', label: '7D', description: 'Last 7 days' },
   { value: '30d', label: '30D', description: 'Last 30 days' },
   { value: '90d', label: '90D', description: 'Last 90 days' },
+  { value: 'all', label: 'ALL', description: 'All time' },
 ];

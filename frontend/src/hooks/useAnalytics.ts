@@ -13,7 +13,7 @@ const extractErrorMessage = (error: unknown, fallback: string): string => {
   return error instanceof Error ? error.message : fallback;
 };
 
-export type AnalyticsRange = '24h' | '7d' | '30d' | '90d';
+export type AnalyticsRange = '24h' | '7d' | '30d' | '90d' | 'all';
 export type BucketGranularity = 'hour' | 'day';
 
 export interface BreakdownItem {

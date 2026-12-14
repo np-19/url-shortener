@@ -1,4 +1,4 @@
-export type AnalyticsRange = '24h' | '7d' | '30d' | '90d';
+export type AnalyticsRange = '24h' | '7d' | '30d' | '90d' | 'all';
 export type BucketGranularity = 'hour' | 'day';
 export type DeviceCategory = 'desktop' | 'mobile' | 'tablet' | 'bot';
 
